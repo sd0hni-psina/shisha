@@ -1,0 +1,1257 @@
+# tech.md — Кальянный таймер
+
+**Версия ядра: v2** (2026-09-23)
+
+Changelog:
+
+- v1 — первая версия. Стек, схема БД, доменные правила, HTTP и WS контракты, UI-кит, стратегия тестов, дорожная карта из 6 слайсов.
+- v2 — клиент переведён с Expo на PWA. Заменены: раздел 3 (стек клиента), 5 (структура), 10 (уведомления, Web Push вместо Expo Push), 12 (дизайн-система «Дым» из макета), 13 (Vitest и Playwright вместо Jest), 14 (раздача статики и VAPID), слайсы 0, 1, 2, 4, 5. Схема БД: `staff_sessions.expo_push_token` удалён, добавлена таблица `push_subscriptions`; refresh-токен переехал в httpOnly cookie; `tables.kind` (стол, барное место, перегородка); `halls.field_w`, `halls.field_h`; `staff.theme`; вид события `bowl`. Добавлены экраны «Задачи», альбомная раскладка зала и мини-карта.
+
+Правила работы с этим файлом:
+
+- Файл — единственный источник истины по контрактам: схема БД, формат эндпоинтов, payload WS-событий, общие типы, дизайн-токены, перечень UI-компонентов, структура папок, конвенции.
+- Правки только append-only. Любое изменение контракта (поле, тип, эндпоинт, событие, таблица, токен) бампает версию ядра и добавляет строку в changelog.
+- Сессия, которой не хватает контракта, выдаёт блок `CONTRACT GAP` и не пишет код с выдуманным типом. Протокол описан в `CLAUDE.md`.
+
+---
+
+## 1. Проект
+
+Мобильное веб-приложение (PWA) для кальянных мастеров в заведениях с большой посадкой. Заменяет память мастера общим синхронизированным таймером на каждый кальян.
+
+Проблема: при 20+ занятых столах мастер забывает проверить кальян, стряхнуть или заменить угли. Когда на смене несколько мастеров, один поставил кальян, а второй не знает, когда этому столу нужен следующий сервис.
+
+Пользователи:
+
+- **Мастер** — работает в зале, ставит кальяны, получает уведомления, подтверждает действия. Держит телефон одной рукой, смотрит в экран по 3 секунды, в полутьме.
+- **Администратор** — рисует планировку зала, правит интервалы сервиса, управляет персоналом.
+- **Владелец** — то же плюс создание заведения и залов, ротация кода входа.
+
+Цель v1: мастер за несколько секунд с главного экрана понимает, какие кальяны работают, сколько они работают, какой стол требует внимания, какое действие нужно и кто уже взял задачу.
+
+Почему PWA, а не сборка в магазинах: App Store отклоняет приложения, связанные с кальянами, по гайдлайну 1.4.3, а членство в Apple Developer Program стоит 99 USD в год и не гарантирует прохождение ревью. Google Play дешевле (25 USD однократно), но персональный аккаунт требует закрытого теста с 12 тестировщиками в течение 14 дней подряд. PWA снимает оба барьера: мастера ставят приложение на главный экран по ссылке, обновления выходят мгновенно, платить за распространение не нужно. Ограничения iOS, которые это накладывает, перечислены в разделе 10 и обязательны к учёту.
+
+Границы v1. Не делаем: оплаты, склад табака, интеграции с POS, чаты, аналитику и отчёты по смене, веб-панель администратора (планировка редактируется в том же приложении), офлайн-запуск кальяна без сети (мутации требуют сети, чтение работает из кэша).
+
+---
+
+## 2. Сценарии
+
+**Установка.** Мастер открывает ссылку в Safari или Chrome, приложение показывает экран установки с инструкцией «Поделиться → На экран „Домой“». Пуши включаются только у установленного приложения, поэтому установка — часть входа, а не опция.
+
+**Вход мастера.** Ввёл 4-значный код заведения и своё имя, выбрал зал. Видит схему зала со столами.
+
+**Запуск кальяна.** Поставил кальян на стол 15, тапнул по столу 15 в приложении, подтвердил. Стол стал зелёным, на нём пошёл счётчик времени жизни.
+
+**Сервис по интервалам.** На 5 минуте приходит уведомление «Стол 15. Проверьте кальян и узнайте у гостя, всё ли хорошо». Стол жёлтый, задача поднялась в полосу «Требуют внимания». Мастер тапнул «Беру» — второй мастер видит, что задачу взяли. Подошёл, проверил, нажал «Выполнено». Стол снова зелёный, таймер кальяна продолжает идти с той же отметки. То же на 15, 30 минуте и дальше по плану заведения.
+
+**Синхронизация.** Мастер 1 запустил кальян на столе 15. У мастера 2 этот кальян появился сразу. Через 15 минут оба получили уведомление. Мастер 1 подтвердил — у мастера 2 задача отмечена выполненной без его действий.
+
+**Перенос.** Гость пересел со стола 15 на стол 22 на 20 минуте. Мастер: стол 15 → Перенести → стол 22. Кальян продолжает с 20 минуты, все будущие интервалы сохраняют свои абсолютные дедлайны.
+
+**Исчерпание ресурса.** На 1:20 стол становится красным для всех мастеров. Кальян не завершается сам, красный держится, пока мастер не завершит его или не заменит.
+
+**Завершение.** Гость ушёл, мастер нажал «Завершить кальян». Таймер остановлен, будущие задачи отменены, стол свободен.
+
+---
+
+## 3. Стек
+
+Сервер:
+
+- Go 1.22+, `net/http` + `http.ServeMux` из стандартной библиотеки (роутинг с методами и путевыми параметрами), без веб-фреймворка.
+- PostgreSQL 16, драйвер `github.com/jackc/pgx/v5` + `pgxpool`. SQL руками в репозиториях, без ORM.
+- Миграции: `github.com/pressly/goose/v3`, только вперёд, применяются в деплой-шаге.
+- WebSocket: `github.com/coder/websocket`.
+- JWT: `github.com/golang-jwt/jwt/v5`.
+- Web Push: `github.com/SherClockHolmes/webpush-go` (шифрование payload и VAPID).
+- Валидация: руками в слое сервиса, отдельной библиотеки нет.
+- Логи: `log/slog`, JSON-хендлер, уровень из конфига.
+- Тесты: `testing` (table-driven), `github.com/stretchr/testify/require`. Интеграционные идут против эфемерного Postgres по `TEST_DATABASE_URL`.
+- Property-based: `pgregory.net/rapid` на чистой доменной логике.
+
+Клиент (PWA):
+
+- React 19 + TypeScript в strict, сборка Vite.
+- Маршрутизация: `react-router` в режиме hash-free history, приложение однопользовательское и без SSR.
+- Состояние: `zustand` (один стор на зал) + свой WS-клиент.
+- Service worker: `vite-plugin-pwa` (Workbox). Стратегии: precache оболочки и шрифтов, network-first для `/api`, обработчик `push` и `notificationclick`.
+- Уведомления: Push API + Notifications API с VAPID. Бейдж на иконке — Badging API (`navigator.setAppBadge`), с проверкой наличия.
+- Схема зала: инлайновый SVG, жесты — `@use-gesture/react`, без сторонней канвы.
+- Шрифты: Onest и IBM Plex Mono, подключаются локально из `public/fonts` и прекешируются service worker. Google Fonts по сети не используем: в зале интернет может быть медленным, а шрифт нужен сразу.
+- Хранение: access-токен в памяти, refresh — httpOnly cookie, настройки интерфейса — `localStorage`.
+- Тесты: `vitest` для чистой логики и стора, `@testing-library/react` для компонентов, `playwright` для сценариев в реальном браузере, включая установку service worker и доставку пуша.
+
+Инфраструктура:
+
+- Docker + docker-compose для локальной разработки (postgres, api).
+- Caddy: TLS, раздача статики PWA, прокси `/api` и `/ws` на Go-сервер. Один домен на всё, поэтому CORS не нужен, а cookie работает как same-origin.
+- GitHub Actions: гейт на PR, деплой на мёрдж в main.
+- Тестовый VPS: docker-compose, автодеплой из main.
+
+Запрет: новая зависимость добавляется только после записи в этот файл с бампом версии ядра.
+
+---
+
+## 4. Архитектура
+
+Монорепо, два приложения и общие контракты:
+
+```
+/server     Go API, WS-хаб, планировщик, отправка Web Push
+/web        PWA
+/contracts  golden-фикстуры контрактов, общие для Go- и TS-тестов
+```
+
+Сервер — слоистый, зависимости направлены внутрь:
+
+```
+handler (HTTP/WS)  →  service (сценарии, транзакции)  →  repository (SQL)
+                              ↓
+                        domain (чистые правила, без БД и HTTP)
+```
+
+- **handler** парсит запрос, зовёт сервис, сериализует ответ и ошибку. Не знает про SQL и про бизнес-правила.
+- **service** держит сценарий целиком: валидация входа, транзакция, вызовы репозиториев, вычисление доменных решений, публикация событий в хаб и постановка пушей.
+- **repository** — только SQL и маппинг в структуры. Никаких бизнес-правил, никаких ветвлений по ролям.
+- **domain** — чистые функции и типы: материализация плана сервиса, вычисление статуса стола, инварианты переходов состояний. Без импортов `pgx`, `net/http`, без `time.Now()` (время приходит аргументом).
+
+Три фоновых компонента:
+
+- **realtime.Hub** — реестр подключений, комнаты по `hall_id`, монотонный `seq` на заведение, рассылка событий. Интерфейс `Broadcaster` — шов: в v1 хаб в процессе, горизонтальное масштабирование потребует Postgres LISTEN/NOTIFY за тем же интерфейсом.
+- **scheduler** — тикер 1 секунда: переводит созревшие `service_events` из `pending` в `due`, помечает просроченные как `missed`, переводит кальян в `expired`, публикует события в хаб и ставит пуши.
+- **push.Sender** — интерфейс с двумя реализациями: `webpush` (VAPID, реальная отправка) и `fake` (пишет в `push_deliveries` и в лог). Разработка идёт против `fake` с первого дня.
+
+Клиент — вертикальные фичи вокруг общего ядра:
+
+```
+src/api       REST-клиент, типы запросов и ответов
+src/ws        WS-клиент, реконнект, разбор конверта, синхронизация времени
+src/push      подписка, разрешения, определение standalone-режима
+src/store     zustand-стор зала, редьюсер WS-событий
+src/domain    чистая логика: статус стола, форматирование таймера, план сервиса
+src/ui        примитивы и токены
+src/features  одна папка на фичу
+sw.ts         обработчики push и notificationclick
+```
+
+---
+
+## 5. Структура папок
+
+```
+/server
+  cmd/api/main.go                 сборка зависимостей, graceful shutdown
+  internal/config/config.go       чтение env, дефолты, валидация
+  internal/httpx/                 router.go, middleware.go, errors.go, respond.go
+  internal/auth/                  jwt.go, password.go, cookie.go, context.go, guard.go
+  internal/domain/                plan.go, status.go, state.go, errors.go
+  internal/account/               service.go, repository.go, handler.go
+  internal/venue/                 service.go, repository.go, handler.go
+  internal/layout/                service.go, repository.go, handler.go
+  internal/staff/                 service.go, repository.go, handler.go
+  internal/hookah/                service.go, repository.go, handler.go
+  internal/realtime/              hub.go, client.go, envelope.go, handler.go
+  internal/scheduler/             scheduler.go
+  internal/push/                  sender.go, webpush.go, fake.go, worker.go, repository.go
+  internal/store/                 pool.go, tx.go
+  migrations/                     0001_init.sql, ...
+  seed/seed.go                    общие фикстуры для разработки и тестов
+  testdata/                       golden JSON для контрактных тестов
+/web
+  index.html
+  public/manifest.webmanifest, public/icons/*, public/fonts/*
+  src/main.tsx, src/routes.tsx, src/sw.ts
+  src/api/                        client.ts, endpoints.ts, types.ts, errors.ts
+  src/ws/                         client.ts, envelope.ts, reconnect.ts, clock.ts
+  src/push/                       subscribe.ts, permission.ts, standalone.ts
+  src/store/                      hall.ts, reducer.ts, selectors.ts
+  src/domain/                     status.ts, plan.ts, countdown.ts
+  src/ui/                         tokens.css, tokens.ts, Button.tsx, ...
+  src/features/install/           экран установки на главный экран
+  src/features/hall/              карта зала, полоса задач, мини-карта
+  src/features/hookah/            шит стола, действия
+  src/features/tasks/             список задач зала
+  src/features/layout-editor/
+  src/features/settings/
+  tests/e2e/                      playwright
+/contracts
+  fixtures/plan_cases.json        вход плана и ожидаемые события
+  fixtures/status_cases.json      состояние кальяна и ожидаемый цвет стола
+  fixtures/ws_events.json         примеры конвертов каждого типа
+docker-compose.yml
+Caddyfile
+Makefile
+.env.example
+tech.md
+CLAUDE.md
+```
+
+Файлы в `/contracts/fixtures` читают и Go-тесты, и Vitest-тесты. Один набор кейсов держит серверную и клиентскую реализацию доменных правил в согласии.
+
+---
+
+## 6. Схема БД
+
+Postgres 16. Все `id` — `uuid` (`gen_random_uuid()` из `pgcrypto`). Все временные поля — `timestamptz`, хранятся в UTC.
+
+```sql
+create extension if not exists pgcrypto;
+create extension if not exists citext;
+
+-- Аккаунты владельцев и администраторов
+create table accounts (
+  id            uuid primary key default gen_random_uuid(),
+  email         citext not null unique,
+  password_hash text   not null,
+  display_name  text   not null,
+  created_at    timestamptz not null default now()
+);
+
+-- Заведение. service_plan — активный план сервиса, см. раздел 7
+create table venues (
+  id           uuid primary key default gen_random_uuid(),
+  owner_id     uuid not null references accounts(id) on delete restrict,
+  name         text not null,
+  join_code    char(4) not null,
+  timezone     text not null default 'Asia/Atyrau',
+  service_plan jsonb not null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create unique index venues_join_code_key on venues (join_code);
+
+-- Зал. field_w и field_h — размер поля планировки в условных единицах
+create table halls (
+  id         uuid primary key default gen_random_uuid(),
+  venue_id   uuid not null references venues(id) on delete cascade,
+  name       text not null,
+  field_w    int  not null default 160 check (field_w between 40 and 400),
+  field_h    int  not null default 100 check (field_h between 40 and 400),
+  sort_order int  not null default 0,
+  created_at timestamptz not null default now(),
+  unique (venue_id, name)
+);
+
+-- Объекты планировки: столы, барные места, перегородки
+create table tables (
+  id          uuid primary key default gen_random_uuid(),
+  hall_id     uuid not null references halls(id) on delete cascade,
+  kind        text not null check (kind in ('table','bar_seat','partition')),
+  label       text not null,
+  shape       text not null check (shape in ('rect','circle')),
+  x           int  not null,
+  y           int  not null,
+  w           int  not null check (w between 1 and 60),
+  h           int  not null check (h between 1 and 60),
+  rotation    int  not null default 0 check (rotation between 0 and 359),
+  seats       int  not null default 4 check (seats between 0 and 30),
+  archived_at timestamptz,
+  created_at  timestamptz not null default now()
+);
+create unique index tables_hall_label_key on tables (hall_id, label)
+  where archived_at is null and kind <> 'partition';
+create index tables_hall_idx on tables (hall_id) where archived_at is null;
+```
+
+`kind` разделяет три сущности на одной карте:
+
+- `table` — обычный стол, держит кальян.
+- `bar_seat` — барное место (Б1, Б2, Б3). Ведёт себя как стол: свой кальян, свой статус, свой таймер.
+- `partition` — перегородка или стена. Кальян на ней не запускается, в задачи и в перенос не попадает, номер не требуется. Сервис отдаёт `partition_not_serviceable` на попытку запуска.
+
+```sql
+-- Персонал заведения. Мастер создаётся при входе по коду
+create table staff (
+  id           uuid primary key default gen_random_uuid(),
+  venue_id     uuid not null references venues(id) on delete cascade,
+  account_id   uuid references accounts(id) on delete set null,
+  display_name text not null,
+  role         text not null check (role in ('owner','admin','master')),
+  theme        text not null default 'dark' check (theme in ('dark','light')),
+  blocked_at   timestamptz,
+  created_at   timestamptz not null default now(),
+  last_seen_at timestamptz
+);
+create index staff_venue_idx on staff (venue_id) where blocked_at is null;
+
+-- Сессия устройства
+create table staff_sessions (
+  id                 uuid primary key default gen_random_uuid(),
+  staff_id           uuid not null references staff(id) on delete cascade,
+  device_id          text not null,
+  user_agent         text,
+  refresh_token_hash text not null,
+  revoked_at         timestamptz,
+  created_at         timestamptz not null default now(),
+  last_seen_at       timestamptz not null default now(),
+  unique (staff_id, device_id)
+);
+
+-- Подписка Web Push. Одна сессия может иметь одну активную подписку
+create table push_subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  session_id  uuid not null references staff_sessions(id) on delete cascade,
+  endpoint    text not null,
+  p256dh      text not null,
+  auth        text not null,
+  standalone  bool not null default true,
+  created_at  timestamptz not null default now(),
+  expired_at  timestamptz,
+  unique (endpoint)
+);
+create index push_subscriptions_session_idx on push_subscriptions (session_id)
+  where expired_at is null;
+
+-- Попытки входа по коду, для rate limit
+create table join_attempts (
+  id         bigserial primary key,
+  device_id  text not null,
+  code       char(4) not null,
+  success    bool not null,
+  created_at timestamptz not null default now()
+);
+create index join_attempts_device_idx on join_attempts (device_id, created_at desc);
+
+-- Кальян. plan_snapshot фиксирует план на момент старта
+create table hookahs (
+  id              uuid primary key default gen_random_uuid(),
+  venue_id        uuid not null references venues(id) on delete cascade,
+  hall_id         uuid not null references halls(id) on delete cascade,
+  table_id        uuid not null references tables(id) on delete restrict,
+  state           text not null check (state in ('active','expired','finished')),
+  started_at      timestamptz not null,
+  expires_at      timestamptz not null,
+  finished_at     timestamptz,
+  finish_reason   text check (finish_reason in ('guest_left','replaced','mistake','shift_end')),
+  plan_snapshot   jsonb not null,
+  started_by      uuid not null references staff(id) on delete restrict,
+  finished_by     uuid references staff(id) on delete set null,
+  idempotency_key text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+create unique index hookahs_active_table_key on hookahs (table_id)
+  where state in ('active','expired');
+create unique index hookahs_idempotency_key on hookahs (venue_id, idempotency_key)
+  where idempotency_key is not null;
+create index hookahs_hall_live_idx on hookahs (hall_id) where state in ('active','expired');
+
+-- Задачи сервиса. Материализуются целиком при старте кальяна
+create table service_events (
+  id              uuid primary key default gen_random_uuid(),
+  hookah_id       uuid not null references hookahs(id) on delete cascade,
+  seq             int  not null,
+  kind            text not null check (kind in ('check','shake','replace','bowl','expire','custom')),
+  title           text not null,
+  due_at          timestamptz not null,
+  state           text not null check (state in ('pending','due','confirmed','missed','cancelled')),
+  fired_at        timestamptz,
+  claimed_by      uuid references staff(id) on delete set null,
+  claimed_at      timestamptz,
+  confirmed_by    uuid references staff(id) on delete set null,
+  confirmed_at    timestamptz,
+  confirmed_early bool not null default false,
+  push_attempts   int  not null default 0,
+  last_push_at    timestamptz,
+  unique (hookah_id, seq)
+);
+create index service_events_pending_idx on service_events (due_at) where state = 'pending';
+create index service_events_due_idx on service_events (state, due_at) where state = 'due';
+create index service_events_hookah_idx on service_events (hookah_id, seq);
+
+create table hookah_transfers (
+  id            uuid primary key default gen_random_uuid(),
+  hookah_id     uuid not null references hookahs(id) on delete cascade,
+  from_table_id uuid not null references tables(id) on delete restrict,
+  to_table_id   uuid not null references tables(id) on delete restrict,
+  moved_by      uuid not null references staff(id) on delete restrict,
+  moved_at      timestamptz not null default now()
+);
+
+-- Дедупликация и аудит отправки пушей
+create table push_deliveries (
+  id               uuid primary key default gen_random_uuid(),
+  service_event_id uuid not null references service_events(id) on delete cascade,
+  subscription_id  uuid not null references push_subscriptions(id) on delete cascade,
+  attempt          int  not null,
+  status           text not null check (status in ('queued','sent','failed','expired')),
+  http_status      int,
+  error            text,
+  created_at       timestamptz not null default now(),
+  unique (service_event_id, subscription_id, attempt)
+);
+create index push_deliveries_queued_idx on push_deliveries (created_at) where status = 'queued';
+```
+
+Владение схемой: миграции пишет только ведущая сессия скелета, применённый файл не редактируется. Новое изменение — новый файл.
+
+---
+
+## 7. Доменные правила и инварианты
+
+### План сервиса
+
+`venues.service_plan` и `hookahs.plan_snapshot` держат один JSON:
+
+```json
+{
+  "version": 1,
+  "steps": [
+    { "kind": "check",   "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+    { "kind": "shake",   "title": "Стряхните угли",  "offset_sec": 900,  "repeat_every_sec": 900 },
+    { "kind": "replace", "title": "Замените угли",   "offset_sec": 1800, "repeat_every_sec": 1800 },
+    { "kind": "bowl",    "title": "Замените чашу",   "offset_sec": 3600 },
+    { "kind": "expire",  "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+  ],
+  "warn_before_sec": 60,
+  "grace_sec": 120,
+  "missed_after_sec": 600,
+  "push_repeat_sec": 120,
+  "push_max_attempts": 3
+}
+```
+
+Ограничения плана, проверяет сервис при сохранении:
+
+- Ровно один шаг с `kind = "expire"`, у него нет `repeat_every_sec`, его `offset_sec` строго больше всех остальных.
+- `offset_sec` от 60 до 86400, `repeat_every_sec` от 120 до 86400 либо отсутствует.
+- Шагов от 1 до 12. `title` до 120 символов.
+- `grace_sec` от 30 до 900, `warn_before_sec` от 0 до 300, `missed_after_sec` больше `grace_sec`.
+
+### Материализация плана
+
+Чистая функция `domain.MaterializePlan(plan Plan, startedAt time.Time) []Event`. Правила:
+
+1. Каждый шаг даёт события на `startedAt + offset_sec`, дальше через `repeat_every_sec`, пока `due_at` строго меньше момента `expire`.
+2. Событие `expire` — последнее, всегда ровно одно.
+3. Если два события попадают в одну секунду, остаётся одно, с приоритетом `expire > bowl > replace > shake > check > custom`.
+4. События сортируются по `due_at`, затем по приоритету. `seq` присваивается с 1 по порядку.
+5. Функция детерминирована: тот же вход даёт тот же выход, включая `seq`.
+
+Кейсы и ожидаемые выходы лежат в `/contracts/fixtures/plan_cases.json`. Go-тест и Vitest-тест читают один файл.
+
+### Статус стола
+
+Чистая функция, одинаковая на сервере (`domain.TableStatus`) и на клиенте (`src/domain/status.ts`). Вход: кальян, его события, `now`, поля плана. Выход: `free | green | yellow | red`.
+
+Порядок проверок, первый сработавший выигрывает:
+
+1. Кальяна нет или `state = finished` → `free`.
+2. Существует событие в `due` с `now >= due_at + grace_sec` → `red`.
+3. `hookah.state = expired` → `red`.
+4. Существует событие в `due` → `yellow`.
+5. Существует событие в `pending` с `due_at - now <= warn_before_sec` → `yellow`.
+6. Иначе → `green`.
+
+`claimed_by` цвет не меняет, добавляет бейдж с именем мастера. Кейсы — `/contracts/fixtures/status_cases.json`.
+
+Сервер кладёт вычисленный `status` в снапшот и в события. Клиент пересчитывает статус локально между сообщениями (дедлайн проходит без входящего события) и при следующем сообщении берёт серверный. Расхождение двух реализаций ловит общая фикстура.
+
+Цвет не единственный носитель смысла. Статус дублируется формой значка на карте и словом в списке: `green` — круг, «Идёт»; `yellow` — ромб, «Скоро»; `red` — треугольник, «Просрочен»; `free` — без значка, «Свободен».
+
+### Переходы состояний
+
+Кальян:
+
+```
+active ──expire fired──> expired ──finish──> finished
+   └────────finish──────────────────────────> finished
+```
+
+Событие:
+
+```
+pending ──due_at достигнут──> due ──confirm──> confirmed
+   │                           └──missed_after_sec──> missed
+   ├──confirm раньше срока──> confirmed (confirmed_early = true)
+   └──кальян завершён──> cancelled
+```
+
+Инварианты, которые держит сервис в одной транзакции:
+
+- **Один живой кальян на объект.** Обеспечивает partial unique index, сервис ловит нарушение и отдаёт `table_occupied`. Правило одинаково для `table` и `bar_seat`.
+- **Перегородка не обслуживается.** Запуск кальяна на объекте `kind = 'partition'` отдаёт `partition_not_serviceable`. Перегородки не попадают в список задач, в перенос и в статистику зала.
+- **Подтверждение не сдвигает таймер.** `due_at` будущих событий и `expires_at` кальяна неизменны после старта. Подтверждение пишет только `confirmed_at` и `confirmed_by`.
+- **Перенос сохраняет время.** Меняется `table_id` и `hall_id`, запись в `hookah_transfers`. `started_at`, `expires_at`, все `due_at` остаются. Перенос между столом и барным местом разрешён, на перегородку запрещён.
+- **Завершение отменяет будущее.** Все события в `pending` уходят в `cancelled`, события в `due` остаются как есть для истории, очередь пушей по ним останавливается.
+- **Раннее подтверждение разрешено** только для ближайшего события каждого `kind` в состоянии `pending`. Флаг `confirmed_early = true`.
+- **Смена плана заведения не влияет на живые кальяны.** Новый план применяется к кальянам, запущенным после сохранения. Живые продолжают по своему `plan_snapshot`.
+- **Объект с живым кальяном нельзя архивировать.** Отдаёт `table_busy`.
+- **Гонка подтверждения.** Два мастера жмут подтверждение одновременно: обновление идёт с условием `state = 'due' and confirmed_at is null`, проигравший получает 200 и текущее состояние события, не 409.
+
+### Планировщик
+
+Тикер 1 секунда, каждый тик три запроса, каждый идемпотентен по состоянию:
+
+```sql
+-- 1. Созревшие события
+update service_events set state = 'due', fired_at = now()
+where id in (
+  select e.id from service_events e
+  join hookahs h on h.id = e.hookah_id
+  where e.state = 'pending' and e.due_at <= now() and h.state != 'finished'
+  order by e.due_at
+  for update skip locked
+  limit 200
+)
+returning *;
+
+-- 2. Просроченные
+update service_events set state = 'missed'
+where state = 'due' and due_at + (:missed_after_sec * interval '1 second') <= now()
+returning *;
+
+-- 3. Исчерпавшие ресурс кальяны
+update hookahs set state = 'expired', updated_at = now()
+where state = 'active' and expires_at <= now()
+returning *;
+```
+
+Переход состояния служит защитой от повторной обработки: второй прогон того же тика не найдёт строк. Тест идемпотентности обязателен для каждого из трёх запросов.
+
+После каждого запроса сервис публикует WS-события и вставляет строки `push_deliveries` со `status = 'queued'`. Отправку делает отдельный воркер (тикер 5 секунд) через `push.Sender`.
+
+### Время
+
+Сервер — единственный источник времени. `now` в домен передаётся аргументом, `time.Now()` живёт только в слое сервиса и планировщика.
+
+Клиент при подключении получает `server_time`, считает `offset = server_time - Date.now()` и дальше использует только `serverNow()`. Счётчики и цвета считаются от `serverNow()`. Прямой `Date.now()` в отсчётах запрещён.
+
+### Код входа
+
+4 цифры, уникальны среди всех заведений. Риск подбора закрывается тремя мерами: rate limit 5 попыток в минуту и 20 в час на `device_id` (таблица `join_attempts`), вход создаёт запись `staff` с именем и требует подтверждения администратором для доступа к настройкам, владелец может сменить код одной кнопкой.
+
+### Система координат планировки
+
+Поле зала — прямоугольник `field_w × field_h` условных единиц (по умолчанию 160×100), начало в левом верхнем углу, шаг привязки 1 единица. Объект задаётся `x, y` (левый верхний угол), `w, h`, `rotation`. Поворот в редакторе привязан к шагу 15 градусов. Клиент масштабирует поле под экран, сохраняя пропорцию, и разрешает pan и zoom. Пересечение объектов сервер не запрещает, редактор подсвечивает его предупреждением с номерами объектов.
+
+---
+
+## 8. HTTP API
+
+База: `/api/v1`. Формат — JSON, `snake_case` в полях. Авторизация — заголовок `Authorization: Bearer <access_token>`.
+
+Токены: access — JWT на 30 минут с клеймами `sub` (staff_id), `venue_id`, `role`, `session_id`, живёт в памяти вкладки. Refresh — opaque строка 32 байта в cookie `hk_rt` с флагами `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/api/v1/auth`, срок 90 дней, ротация при каждом обновлении, хэш в `staff_sessions.refresh_token_hash`. Cookie работает, потому что Caddy отдаёт статику и API с одного домена.
+
+### Ошибки
+
+Единый формат, HTTP-код плюс машинный код:
+
+```json
+{ "error": { "code": "table_occupied", "message": "На этом столе уже есть активный кальян", "details": { "table_id": "..." } } }
+```
+
+Закрытый список кодов:
+
+| code | HTTP | когда |
+|---|---|---|
+| `validation_failed` | 400 | тело или параметры не прошли валидацию, `details.fields` |
+| `unauthorized` | 401 | нет или истёк access-токен |
+| `forbidden` | 403 | роль не позволяет действие |
+| `not_found` | 404 | объект не найден или не принадлежит заведению |
+| `invalid_join_code` | 404 | кода нет среди активных заведений |
+| `rate_limited` | 429 | превышен лимит попыток входа, `details.retry_after_sec` |
+| `table_occupied` | 409 | на объекте живой кальян |
+| `table_busy` | 409 | попытка архивировать объект с живым кальяном |
+| `partition_not_serviceable` | 409 | попытка запустить или перенести кальян на перегородку |
+| `hookah_finished` | 409 | действие над завершённым кальяном |
+| `event_not_actionable` | 409 | подтверждение события не в `due` и не ближайшего `pending` |
+| `plan_invalid` | 422 | план сервиса нарушает ограничения раздела 7, `details.reason` |
+| `push_subscription_invalid` | 422 | подписка не содержит `endpoint`, `p256dh` или `auth` |
+| `internal` | 500 | всё остальное |
+
+### Эндпоинты
+
+Аккаунты и заведение:
+
+```
+POST   /auth/register            {email, password, display_name, venue_name} → {access_token, venue} + cookie hk_rt
+POST   /auth/login               {email, password} → {access_token, venue} + cookie hk_rt
+POST   /auth/refresh             cookie hk_rt → {access_token} + новая cookie
+POST   /auth/logout              → 204, cookie сброшена
+```
+
+Вход мастера:
+
+```
+POST   /join                     {code, display_name, device_id} → {access_token, venue, halls} + cookie hk_rt
+GET    /push/vapid-key           → {public_key}
+POST   /push/subscriptions       {endpoint, keys: {p256dh, auth}, standalone} → 204
+DELETE /push/subscriptions       {endpoint} → 204
+```
+
+Бутстрап и снапшот:
+
+```
+GET    /me                       → {staff, venue, halls}
+PATCH  /me                       {theme?} → Staff
+GET    /halls/{hall_id}/state    → HallState (тот же тип, что в state.snapshot)
+```
+
+Планировка (роли owner, admin):
+
+```
+POST   /halls                    {name, field_w, field_h, sort_order} → Hall
+PATCH  /halls/{hall_id}          {name?, field_w?, field_h?, sort_order?} → Hall
+DELETE /halls/{hall_id}          → 204
+POST   /halls/{hall_id}/objects  {kind, label, shape, x, y, w, h, rotation, seats} → Table
+PATCH  /objects/{object_id}      частичное обновление → Table
+DELETE /objects/{object_id}      архивация → 204
+PUT    /halls/{hall_id}/layout   {objects: [{id, x, y, w, h, rotation}]} → [Table]   батч после перетаскивания
+```
+
+Настройки (роли owner, admin):
+
+```
+GET    /venues/current/service-plan       → Plan
+PUT    /venues/current/service-plan       Plan → Plan
+POST   /venues/current/rotate-code        → {join_code}
+GET    /venues/current/staff              → [Staff]
+PATCH  /staff/{staff_id}                  {role?, blocked?} → Staff
+```
+
+Кальяны (все роли):
+
+```
+POST   /objects/{object_id}/hookah    заголовок Idempotency-Key обязателен → Hookah
+POST   /hookahs/{hookah_id}/transfer  {to_object_id} → Hookah
+POST   /hookahs/{hookah_id}/finish    {reason} → Hookah
+POST   /service-events/{event_id}/claim    → ServiceEvent
+POST   /service-events/{event_id}/confirm  → ServiceEvent
+```
+
+`Idempotency-Key` — UUID, генерирует клиент перед запросом и переиспользует при ретраях. Повтор с тем же ключом отдаёт 200 и тот же кальян.
+
+---
+
+## 9. WebSocket
+
+Адрес: `GET /api/v1/ws?access_token=<jwt>`. Токен в query, потому что браузерный `WebSocket` не даёт ставить заголовки.
+
+Конверт, один формат на все сообщения:
+
+```json
+{
+  "v": 1,
+  "type": "service.due",
+  "seq": 1487,
+  "ts": "2026-09-23T18:04:05.123Z",
+  "venue_id": "uuid",
+  "hall_id": "uuid",
+  "data": { }
+}
+```
+
+- `seq` монотонно растёт в рамках заведения. Клиент видит разрыв — запрашивает снапшот через `GET /halls/{id}/state` и переинициализирует стор.
+- `ts` — серверное время отправки, клиент обновляет по нему свой offset.
+
+Клиент → сервер:
+
+| type | data | эффект |
+|---|---|---|
+| `subscribe` | `{hall_id}` | подписка на комнату зала, ответ — `state.snapshot` |
+| `ping` | `{}` | ответ `pong` с `server_time` |
+
+Сервер → клиент:
+
+| type | data |
+|---|---|
+| `state.snapshot` | `HallState` целиком |
+| `hookah.started` | `{hookah: Hookah, events: ServiceEvent[], status: TableStatus}` |
+| `hookah.transferred` | `{hookah_id, from_object_id, to_object_id, moved_by, status}` |
+| `hookah.expired` | `{hookah_id, object_id, status}` |
+| `hookah.finished` | `{hookah_id, object_id, reason, finished_by}` |
+| `service.due` | `{event: ServiceEvent, hookah_id, object_id, object_label, status}` |
+| `service.claimed` | `{event_id, hookah_id, claimed_by, claimed_by_name, claimed_at}` |
+| `service.confirmed` | `{event_id, hookah_id, confirmed_by, confirmed_by_name, confirmed_at, confirmed_early, status}` |
+| `service.missed` | `{event_id, hookah_id, object_id, status}` |
+| `plan.updated` | `{plan: Plan}` |
+| `layout.updated` | `{hall_id, objects: Table[]}` |
+| `pong` | `{server_time}` |
+| `error` | `{code, message}` |
+
+`HallState`:
+
+```json
+{
+  "server_time": "2026-09-23T18:04:05.123Z",
+  "hall": { "id": "...", "name": "Зал у окна", "field_w": 160, "field_h": 100 },
+  "plan": { },
+  "objects": [
+    { "id": "...", "kind": "table", "label": "15", "shape": "rect", "x": 20, "y": 30, "w": 8, "h": 6, "rotation": 0, "seats": 4 },
+    { "id": "...", "kind": "bar_seat", "label": "Б1", "shape": "rect", "x": 6, "y": 6, "w": 16, "h": 8, "rotation": 0, "seats": 1 },
+    { "id": "...", "kind": "partition", "label": "", "shape": "rect", "x": 98, "y": 34, "w": 2, "h": 60, "rotation": 0, "seats": 0 }
+  ],
+  "hookahs": [
+    {
+      "id": "...", "object_id": "...", "state": "active",
+      "started_at": "...", "expires_at": "...",
+      "status": "yellow",
+      "events": [ { "id": "...", "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "...", "state": "due", "claimed_by": "...", "claimed_by_name": "Ерлан", "confirmed_at": null } ]
+    }
+  ],
+  "staff_online": [ { "id": "...", "display_name": "Ерлан" } ]
+}
+```
+
+Правила соединения:
+
+- Реконнект с экспоненциальной задержкой: 1, 2, 4, 8, 16, дальше 30 секунд, с джиттером до 30%.
+- Пинг клиента раз в 20 секунд, сервер закрывает соединение без пинга 60 секунд.
+- После реконнекта клиент всегда шлёт `subscribe` и заменяет стор пришедшим снапшотом, а не мержит.
+- Событие `visibilitychange` на возврат вкладки в фокус: клиент проверяет соединение, при разрыве переподключается сразу, не дожидаясь таймера. На iOS браузер усыпляет сокет при уходе приложения в фон, поэтому это обязательная часть, а не оптимизация.
+- Сервер держит на соединение буфер 64 сообщения. Переполнение — закрытие с кодом 1011, клиент переподключается и берёт снапшот.
+
+Примеры конвертов каждого типа лежат в `/contracts/fixtures/ws_events.json` и проверяются контрактным тестом с обеих сторон.
+
+---
+
+## 10. Уведомления
+
+Доставка идёт двумя путями, оба обязательны:
+
+- **Приложение открыто.** WS-событие `service.due` поднимает баннер внутри приложения, меняет цвет объекта и обновляет счётчик на вкладке «Задачи». Звук короткий, из `public/sounds`, воспроизводится после первого жеста пользователя в сессии (автоплей до жеста браузеры блокируют).
+- **Приложение в фоне или закрыто.** Планировщик ставит `push_deliveries` на каждую активную подписку персонала заведения, воркер отправляет Web Push с VAPID, service worker показывает уведомление и ставит бейдж на иконку.
+
+Запланированные локальные уведомления не используем: другой мастер подтвердил задачу, а отменить уже показанное локальное уведомление на закрытом приложении нельзя. Сервер решает в момент дедлайна, отправлять или нет.
+
+### Ограничения iOS, обязательные к учёту
+
+- Web Push работает только у приложения, установленного на главный экран, начиная с iOS 16.4. Во вкладке Safari `Push API` отсутствует. Отсюда экран установки в слайсе 1 и проверка `display-mode: standalone` перед запросом разрешения.
+- Автоматического предложения установки на iOS нет. Инструкцию «Поделиться → На экран „Домой“» показываем сами, с картинкой и определением браузера.
+- Кнопок действия внутри уведомления на iOS нет. Поэтому уведомление несёт только заголовок и текст, а «Беру» и «Выполнено» мастер жмёт в приложении: `notificationclick` открывает приложение на экране нужного объекта по `data.deep_link`. На Android кнопки действия в уведомлении добавляем поверх этого, как улучшение, не как основной путь.
+- Разработчики сообщают о случаях, когда доставка веб-пушей на iOS работает, а затем прекращается. Считаем пуш ненадёжным каналом: истина всегда в WS-состоянии и в счётчике задач, пуш только ускоряет реакцию. Воркер пишет статус каждой отправки в `push_deliveries`, экран настроек показывает «последний пуш доставлен в ...», чтобы обрыв канала был виден.
+- Safari чистит данные сайта после長 длительного простоя. Сессия восстанавливается повторным входом по коду, поэтому код заведения показываем в настройках, а экран входа держим в precache.
+
+### Payload
+
+Сервер шифрует и отправляет:
+
+```json
+{
+  "title": "Стол 15",
+  "body": "Стряхните угли",
+  "tag": "event-<event_id>",
+  "renotify": true,
+  "data": {
+    "event_id": "uuid", "hookah_id": "uuid", "object_id": "uuid", "hall_id": "uuid",
+    "kind": "shake", "due_at": "...", "deep_link": "/hall/<hall_id>/object/<object_id>"
+  },
+  "actions": [ { "action": "claim", "title": "Беру" }, { "action": "confirm", "title": "Выполнено" } ]
+}
+```
+
+`tag` держит одно уведомление на событие: повтор заменяет предыдущее, а не плодит стопку. `actions` игнорируются на iOS и работают на Android.
+
+Правила отправки:
+
+- Дедупликация — unique `(service_event_id, subscription_id, attempt)`. Повторный тик планировщика не отправит второй пуш.
+- Повтор, пока событие не подтверждено: раз в `push_repeat_sec`, максимум `push_max_attempts` попыток. Подтверждение или переход в `missed` останавливает повторы.
+- Ответ push-сервиса 404 или 410 → `status = 'expired'`, подписка помечается `expired_at` и больше не используется.
+- Ответ 429 или 5xx → `status = 'failed'`, повтор через 5, 15, 45 секунд, потом сдача.
+- Мастеру, который сам подтвердил задачу, повторы не идут.
+
+Ключи VAPID держим в env, публичный отдаём эндпоинтом `/push/vapid-key`. В dev и тестах провайдер `fake`, он пишет в `push_deliveries` и в лог, реальные ключи не нужны.
+
+---
+
+## 11. Общие типы
+
+Go-структуры в `internal/domain` и TS-типы в `src/api/types.ts` описывают одно и то же. Имена полей в JSON — `snake_case`, в TS — тоже `snake_case`, без конвертации на границе.
+
+```ts
+export type Role = 'owner' | 'admin' | 'master';
+export type Theme = 'dark' | 'light';
+export type ObjectKind = 'table' | 'bar_seat' | 'partition';
+export type Shape = 'rect' | 'circle';
+export type TableStatus = 'free' | 'green' | 'yellow' | 'red';
+export type HookahState = 'active' | 'expired' | 'finished';
+export type EventKind = 'check' | 'shake' | 'replace' | 'bowl' | 'expire' | 'custom';
+export type EventState = 'pending' | 'due' | 'confirmed' | 'missed' | 'cancelled';
+export type FinishReason = 'guest_left' | 'replaced' | 'mistake' | 'shift_end';
+
+export type PlanStep = {
+  kind: EventKind;
+  title: string;
+  offset_sec: number;
+  repeat_every_sec?: number;
+};
+
+export type Plan = {
+  version: number;
+  steps: PlanStep[];
+  warn_before_sec: number;
+  grace_sec: number;
+  missed_after_sec: number;
+  push_repeat_sec: number;
+  push_max_attempts: number;
+};
+
+export type HallObject = {
+  id: string; hall_id: string; kind: ObjectKind; label: string; shape: Shape;
+  x: number; y: number; w: number; h: number; rotation: number; seats: number;
+};
+
+export type ServiceEvent = {
+  id: string; hookah_id: string; seq: number; kind: EventKind; title: string;
+  due_at: string; state: EventState;
+  claimed_by: string | null; claimed_by_name: string | null; claimed_at: string | null;
+  confirmed_by: string | null; confirmed_by_name: string | null; confirmed_at: string | null;
+  confirmed_early: boolean;
+};
+
+export type Hookah = {
+  id: string; object_id: string; hall_id: string; state: HookahState;
+  started_at: string; expires_at: string; finished_at: string | null;
+  started_by: string; started_by_name: string;
+  status: TableStatus;
+  events: ServiceEvent[];
+};
+```
+
+Правило: поле появляется сначала здесь и в разделе 6, потом в коде. Сессия, которой не хватает поля, останавливается и выдаёт `CONTRACT GAP`.
+
+---
+
+## 12. Дизайн-система «Дым»
+
+Выбранное направление: **«Дым»** — холодный графит, тонкие линии, индиго-акцент. Самое спокойное и самое плотное по информации из четырёх. Макет: https://claude.ai/artifact/GQkw24zd8nXwvojDZBkMuU
+
+Макет — приближение для выбора направления, не пиксельный эталон. Из него берём палитру, шрифты, радиусы, состав экранов и раскладку. Расхождение реализации и макета по мелочам допустимо, расхождение по составу экранов и по цветам статусов — нет.
+
+### Токены
+
+Определяются один раз в `src/ui/tokens.css` как CSS-переменные на `:root`, светлая тема — через `:root[data-theme="light"]`. Тёмная по умолчанию, светлая включается выбором в профиле (`staff.theme`, поле `PATCH /me`). `prefers-color-scheme` учитывается только пока мастер не выбрал тему сам.
+
+Тёмная тема:
+
+```
+--bg      #0B0D12   фон приложения
+--surf    #12151C   карточка, бар, таб-бар
+--surf2   #191D27   вторичная поверхность, кнопка sec
+--line    #262B38   границы и разделители
+--tx      #EEF1F7   основной текст
+--mu      #8C95A8   второстепенный текст, иконки
+--ac      #8B9BFF   акцент, активные элементы
+--acink   #0B0D12   текст на акценте
+--gr      #4FD1A5   статус «идёт»
+--ye      #F2C94C   статус «скоро»
+--re      #FF6B81   статус «просрочен», опасное действие
+--reink   #12040A   текст на красном
+--field   #090B0F   поле карты зала
+--wall    #3A4256   перегородки на карте
+--tfree   #12151C   заливка свободного объекта
+--tline   #303749   контур свободного объекта
+```
+
+Светлая тема:
+
+```
+--bg #F4F5F9   --surf #FFFFFF   --surf2 #EBEDF4   --line #DADEE8
+--tx #14161C   --mu #5B6478     --ac #4353E0      --acink #FFFFFF
+--gr #148F68   --ye #9C7200     --re #D0304F      --reink #FFFFFF
+--field #FBFBFD --wall #B6BCCB  --tfree #FFFFFF   --tline #C7CCDA
+```
+
+Статусные цвета подобраны отдельно для каждой темы: жёлтый и зелёный из тёмной темы на светлом фоне не читаются. Брать один набор на обе темы запрещено.
+
+Форма и типографика:
+
+```
+--r   10px    радиус карточек, кнопок, карты
+--rs   8px    радиус мелких элементов: иконочная кнопка, чип, степпер
+--fu   'Onest'          интерфейс и заголовки, вес 400/500/600/700
+--fm   'IBM Plex Mono'  все числа и таймеры, вес 500/600, font-variant-numeric: tabular-nums
+```
+
+Объект на карте в «Дыме» не залит статусным цветом: только контур цветом статуса на фоне `--field`. Заливка со статусной прозрачностью — признак других направлений, здесь она равна нулю.
+
+Размеры, обязательные к соблюдению:
+
+```
+кнопка основная      52px высота, шрифт 16/700
+кнопка md            46px, 15/700
+кнопка sm            38px, 14/700, радиус --rs
+иконочная кнопка     44×44
+таб-бар              64px, счётчик задач — круг 18px цветом --re
+карточка задачи      236×112 в горизонтальной полосе
+кольцо таймера       196px, толщина обводки 12
+подпись объекта      не меньше 12px при любом масштабе карты
+минимальная цель     44px
+```
+
+### Компоненты
+
+Собираются до начала фич, лежат в `src/ui`, рендерятся в служебном роуте `/kitchen-sink`.
+
+| Компонент | Пропсы |
+|---|---|
+| `Screen` | `children, footer?, scroll?` |
+| `AppBar` | `title, subtitle?, left?, right?, badge?` |
+| `Button` | `title, onClick, variant: pri\|sec\|dan\|ghost\|gdan, size: lg\|md\|sm, loading?, disabled?, icon?` |
+| `IconButton` | `icon, onClick, active?, accent?, ariaLabel` |
+| `Badge` | `title, tone: neutral\|green\|yellow\|red\|accent, icon?` |
+| `Chip` | `title, icon?, warn?` (поверх карты: масштаб, подсказка, предупреждение) |
+| `Card` | `children, tone?: TableStatus, onClick?` |
+| `TaskCard` | `objectLabel, title, timeText, tone, claimedBy?, onClaim?` (карточка в полосе «Требуют внимания») |
+| `TaskRow` | `objectLabel, title, timeText, tone, right?` (строка в списке задач и в таймлайне стола) |
+| `Stat` | `value, label, tone?` (занято, скоро, просрочено) |
+| `Ring` | `progress, centerText, centerHint, tone` |
+| `Countdown` | `target, from?, mode: up\|down, tone?` |
+| `HallMap` | `objects, statuses, fieldW, fieldH, fit?, onObjectTap, editable?, onObjectMove?, selectedId?, warnIds?` |
+| `MiniMap` | `objects, fieldW, fieldH, viewport` |
+| `ObjectShape` | `object, status, badge?, selected?` (внутренний для `HallMap`) |
+| `SegmentedControl` | `options, value, onChange` |
+| `Stepper` | `label, value, min, max, step, onChange` |
+| `Slider` | `value, min, max, step, ticks?, onChange` (поворот с шагом 15 градусов) |
+| `Input` | `value, onChange, label?, error?, inputMode?` |
+| `CodeInput` | `length: 4, value, onChange` |
+| `Sheet` | `open, onClose, title, children, footer?` |
+| `ConfirmDialog` | `open, title, message, confirmTitle, onConfirm, onCancel, destructive?` |
+| `Toast` | `message, tone, actionTitle?, onAction?` |
+| `EmptyState` | `icon, title, message, actionTitle?, onAction?` |
+| `Spinner` | `size?` |
+| `TabBar` | `items: [{icon, title, badge?}], value, onChange` |
+
+Иконки — один набор штрихового SVG 24×24, толщина 2, `currentColor`, в `src/ui/icons.tsx`. Набор из макета: check, close, plus, minus, back, flame, clock, alert, hand, swap, stop, settings, user, grid, list, trash, undo, redo, copy, cursor, wall, bar, circle, square, rect, pinch, save, wifi, door. Иконочные библиотеки не подключаем.
+
+Запрет: своя вёрстка кнопок и карточек внутри фичи, цвета и отступы литералами. Не хватает компонента — добавляешь его в `src/ui`, записываешь в эту таблицу, бампаешь версию ядра.
+
+### Экраны
+
+| Роут | Назначение |
+|---|---|
+| `/install` | инструкция установки на главный экран, определение браузера и standalone-режима |
+| `/join` | ввод кода, имени, выбор зала |
+| `/hall/:hallId` | главный экран, портрет: бар со статусом связи, полоса «Требуют внимания» из `TaskCard`, карта зала с мини-картой и масштабом, таб-бар «Зал» и «Задачи» со счётчиком |
+| `/hall/:hallId` в альбоме | та же страница в landscape: поле зала целиком слева, справа три `Stat` и список задач `TaskRow`. Переключение по медиавыражению `(orientation: landscape)`, отдельного роута нет |
+| `/hall/:hallId/tasks` | список всех задач зала по срочности |
+| `/hall/:hallId/object/:objectId` | шит объекта: кольцо таймера с остатком, факты (старт, кто запустил), блок текущей задачи с «Беру» и «Выполнено», таймлайн задач (выполнено, следующая, позже), нижняя панель «Перенести» и «Завершить» |
+| `/settings/layout` | редактор планировки в альбоме: панель инструментов слева (выбор, стол, бар, стена, дубль, удалить), карта с ручками размера и поворота, инспектор справа (форма, ширина, высота, поворот, места), мини-карта, предупреждение о пересечении |
+| `/settings/plan` | редактор интервалов сервиса с предпросмотром расписания |
+| `/settings/staff` | персонал, роли, блокировка, ротация кода |
+| `/settings/profile` | имя, тема, состояние уведомлений, последний доставленный пуш |
+| `/kitchen-sink` | проверка компонентов, исключён из production-сборки |
+
+Главный экран держит одно требование: мастер за 3 секунды видит, какие объекты требуют внимания. Жёлтые и красные поднимаются в полосу задач наверх, карта ниже.
+
+### PWA-оболочка
+
+`manifest.webmanifest`: `name` «Кальянный таймер», `short_name` «Кальян», `display: standalone`, `orientation: any`, `background_color` и `theme_color` из `--bg` тёмной темы, иконки 192, 512 и maskable 512, `id` и `start_url` `/`.
+
+`index.html`: `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`, отступы под вырез через `env(safe-area-inset-*)`, `theme-color` для обеих тем через media-атрибут.
+
+Service worker: precache оболочки, шрифтов, иконок и звука; `/api` — network-only (кэш состояния смысла не имеет); обработчики `push`, `notificationclick`, `notificationclose`; `skipWaiting` и `clients.claim` для мгновенного обновления; экран «доступна новая версия» с кнопкой перезагрузки.
+
+---
+
+## 13. Стратегия тестов
+
+Тесты привязаны к слайсу и PR. Слайс мёрджится только с тестами.
+
+Главное правило: **тесты выводятся из критериев приёмки задачи, не из реализации.** Тест кодирует контракт. Запрещено писать код, а потом тест, повторяющий то, что код делает, вместе с багами.
+
+Обязательные типы на каждый слайс:
+
+1. **Контрактные на стыках.** Payload WS-события и ответ эндпоинта сверяются с фикстурой из `/contracts/fixtures`. Фейковый `push.Sender` валидирует payload и падает на мусоре.
+2. **Идемпотентность.** Каждый запрос планировщика и каждая мутация с `Idempotency-Key` прогоняются дважды с тем же входом, проверяется ровно один эффект.
+3. **Путь ошибки.** Занятый объект, перегородка, завершённый кальян, гонка двух подтверждений, обрыв WS с разрывом `seq`, push-сервис вернул 410 и 429.
+4. **Property-based на чистой логике** (`rapid` в Go): `MaterializePlan` даёт монотонные `due_at`, `seq` без дыр, `expire` последним, ни одного события после `expire` при любом валидном плане. `TableStatus` не выдаёт `free` при живом кальяне.
+5. **Общие фикстуры.** Go-тест и Vitest-тест читают один JSON из `/contracts/fixtures`. Расхождение серверной и клиентской реализации статуса красит один и тот же тест в обоих проектах.
+
+Уровни:
+
+- Unit — весь `internal/domain` и `src/domain`, без БД и сети.
+- Интеграционные — сервисы против эфемерного Postgres (`TEST_DATABASE_URL`), миграции применяются перед прогоном.
+- API — `httptest` на хендлерах с реальным сервисом и БД, по одному happy path и всем кодам ошибок эндпоинта.
+- WS — тест на хаб: подписка, снапшот, рассылка в комнату, разрыв `seq`, переполнение буфера.
+- Клиент — редьюсер WS-событий (последовательность событий даёт ожидаемый стор), `status.ts`, `countdown.ts`, компоненты через `@testing-library/react` там, где логика не вынесена.
+- Playwright — сценарии в реальном браузере: установка service worker, доставка пуша через CDP, открытие приложения по `notificationclick`, работа двух вкладок как двух мастеров (подтверждение в одной гасит задачу в другой), поведение при офлайне.
+
+Специфику iOS автоматизировать нечем: Playwright гоняет Chromium и WebKit на десктопе, но не установленный на главный экран PWA. Поэтому в каждом слайсе есть ручной чек-лист, который прогоняешь на реальном iPhone и реальном Android.
+
+---
+
+## 14. Инфраструктура
+
+### Конфиг
+
+Один модуль `internal/config`, всё через env, дефолты для разработки. `.env.example` держит полный список:
+
+```
+APP_ENV=dev
+HTTP_ADDR=:8080
+PUBLIC_ORIGIN=https://timer.example.kz
+DATABASE_URL=postgres://hookah:hookah@localhost:5432/hookah?sslmode=disable
+JWT_SECRET=dev-secret-change-me
+ACCESS_TTL=30m
+REFRESH_TTL=2160h
+COOKIE_DOMAIN=localhost
+SCHEDULER_TICK=1s
+PUSH_TICK=5s
+PUSH_PROVIDER=fake
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=mailto:admin@example.kz
+LOG_LEVEL=debug
+```
+
+Приложение падает на старте, если обязательная переменная пуста в `APP_ENV=prod`. При `PUSH_PROVIDER=webpush` ключи VAPID обязательны.
+
+### Раздача
+
+Caddy на одном домене:
+
+```
+timer.example.kz {
+  handle /api/* { reverse_proxy api:8080 }
+  handle /ws    { reverse_proxy api:8080 }
+  handle { root * /srv/web; try_files {path} /index.html; file_server }
+  header /sw.js Cache-Control "no-cache"
+  header /index.html Cache-Control "no-cache"
+  header /assets/* Cache-Control "public, max-age=31536000, immutable"
+}
+```
+
+`sw.js` и `index.html` без кэша, иначе мастера останутся на старой версии. Хэшированные ассеты кэшируются навсегда.
+
+### Миграции
+
+`goose` в `server/migrations`, нумерация по порядку. Применяются командой в деплой-шаге, в PR-гейте прогоняются на эфемерном Postgres. Применённый файл не редактируется.
+
+### Сид
+
+`server/seed/seed.go` — одно заведение, два зала (основной и VIP за перегородкой), 22 стола, 3 барных места, 3 перегородки, три мастера, план сервиса из раздела 7, два живых кальяна в разных фазах. Команда `make seed`. Один набор фикстур для разработки, тестов и фейков; те же данные, что в макете.
+
+### CI
+
+Гейт на PR (без деплоя):
+
+- `go vet`, `golangci-lint run`
+- `go test ./... -race` с сервисом postgres
+- `goose up` на эфемерном Postgres
+- `tsc --noEmit`, `eslint`, `vitest run`, `vite build`
+- `playwright test` на собранной сборке
+
+Деплой на мёрдж в main: сборка образа сервера, сборка статики, публикация на VPS, `goose up` в деплой-шаге. Ветка main защищена: только через PR, мёрдж при зелёном гейте.
+
+---
+
+## 15. Конвенции
+
+### Код на Go
+
+- Пакет — по домену, не по слою (`internal/hookah`, не `internal/services`).
+- Ошибки оборачиваются с контекстом: `fmt.Errorf("start hookah: %w", err)`. Доменные ошибки — переменные в `internal/domain/errors.go`, хендлер мапит их в коды из раздела 8 через `errors.Is`.
+- `context.Context` первым аргументом во всех методах сервиса и репозитория.
+- Транзакции открывает сервис через `store.WithTx`, репозиторий получает готовый `pgx.Tx`.
+- Глобального состояния нет, зависимости через конструкторы, сборка в `cmd/api/main.go`.
+- `panic` только в `main` при невалидном конфиге.
+- Тесты table-driven, имя кейса читается как предложение.
+
+### Код на TypeScript
+
+- `strict: true`, `any` запрещён, `unknown` с разбором на границе.
+- Чистая логика в `src/domain`, без React и без сети. Компоненты её вызывают.
+- Стили — CSS-модули на переменных из `tokens.css`. Литералов цвета, радиуса и отступа в компонентах нет.
+- WS-события разбираются в одном месте (`src/store/reducer.ts`), компоненты читают стор через селекторы.
+- Никакого `Date.now()` в отсчётах, только `serverNow()` из `src/ws/clock.ts`.
+- Обращения к `Notification`, `navigator.setAppBadge`, `navigator.serviceWorker` идут только через `src/push`, с проверкой наличия API. Прямых вызовов в компонентах нет: половина этих API отсутствует в части браузеров.
+
+### Язык
+
+Код, коммиты, PR, комментарии, имена файлов и ветки — английский. Пользовательские строки — русский, в одном файле `src/i18n/ru.ts`.
+
+### Коммиты
+
+Conventional Commits, формат фиксированный: `type(scope): summary`.
+
+- `type` из закрытого набора: `feat|fix|test|refactor|chore|docs`.
+- `scope` — домен или пакет: `hookah`, `layout`, `ws`, `push`, `sw`, `ui`, `ci`.
+- `summary` в императиве, со строчной буквы, без точки в конце, до 50 символов.
+- Тело только когда нужно объяснить **почему**, не **что**.
+
+Коммить по ходу работы, маленькими логическими шагами. Каждый коммит по возможности проходит тайпчек.
+
+```
+feat(hookah): materialize service events on start
+fix(sw): keep one notification per event via tag
+test(scheduler): cover double tick idempotency
+```
+
+### Ветки и PR
+
+- Ветка на слайс: `slice/03-hookah-lifecycle`. Внутри слайса — коммиты, не подветки.
+- PR в main на каждый слайс, тело коротко: что делает слайс, какие контракты затрагивает, чем покрыт тестами, что проверил руками на телефонах.
+- Мёрдж только при зелёном гейте. Self-review по чек-листу из `CLAUDE.md`.
+
+### Комментарии
+
+Коротко и по делу, объясняют **почему**. Пересказ очевидного кода не нужен. Закомментированный код в PR не оставляем.
+
+### Проза
+
+Документы, описания PR, тексты в приложении: активный залог, императив, конкретика вместо общих фраз, без филлеров, без em-dash, без эмодзи.
+
+---
+
+## 16. Definition of Done
+
+Задача закрыта, когда сходится всё:
+
+- `golangci-lint`, `go vet`, `tsc --noEmit`, `eslint` чистые.
+- `go test ./... -race`, `vitest`, `playwright` зелёные локально и в CI.
+- Тесты выведены из критериев приёмки задачи. Для каждого запроса планировщика и каждой идемпотентной мутации есть тест повторного прогона. На стыке слайса есть контрактный тест против фикстуры.
+- Миграции применяются на чистой БД и на БД с сидом.
+- Ручной чек-лист слайса пройден на установленном PWA на iPhone и на Android, синхронизация проверена глазами на двух устройствах.
+- Изменение контракта или токена отражено в `tech.md` с бампом версии и строкой changelog.
+- Коммиты по конвенции, PR смёрджен, автодеплой прошёл, `/healthz` отвечает, обновление подхватилось без ручной очистки кэша.
+
+---
+
+## 17. Дорожная карта
+
+Шесть слайсов, каждый — вертикаль от SQL до экрана. Слайс не начинается, пока предыдущий не в main.
+
+### Слайс 0. Скелет
+
+Цель: рабочий каркас, на который дальше только доливаются фичи. Фичи не начинаем, пока чек-лист не зелёный целиком.
+
+Состав:
+
+- Репозиторий, монорепо, `Makefile`, `docker-compose.yml`, `Caddyfile`, `.env.example`.
+- Сервер: конфиг, пул pgx, роутер, middleware (request id, логи, recover, auth guard), единый формат ошибок, `/healthz`.
+- Миграция `0001_init.sql` со всей схемой раздела 6.
+- Доменное ядро: `MaterializePlan`, `TableStatus`, переходы состояний, доменные ошибки. С property-тестами и фикстурами `plan_cases.json`, `status_cases.json`.
+- WS-хаб с комнатами и `seq`, эхо тестового события. Клиентский WS-модуль с реконнектом, синхронизацией часов и реакцией на `visibilitychange`.
+- Планировщик и push-воркер с фейковым `Sender`.
+- Сид-скрипт с данными из макета.
+- PWA-оболочка: Vite, манифест, иконки, локальные шрифты Onest и IBM Plex Mono, service worker с precache и обработчиками `push` и `notificationclick`, экран «доступна новая версия».
+- `src/ui` целиком по разделу 12: токены двух тем, все компоненты, роут `/kitchen-sink`.
+- CI: гейт на PR, деплой на VPS из main.
+- Эталонная вертикаль: `GET /me` от репозитория до экрана. Дальше все слайсы повторяют её раскладку файлов.
+
+Чек-лист «скелет готов»:
+
+- CI зелёный на тривиальном PR, `playwright` проходит на собранной сборке.
+- Миграции проходят на эфемерном Postgres в CI.
+- Приложение открывается по HTTPS с тестового VPS и ставится на главный экран на iPhone и на Android.
+- В установленном приложении доступен `Push API`, разрешение запрашивается и выдаётся.
+- Service worker показывает уведомление из ручного тестового пуша и открывает приложение по тапу.
+- Все компоненты `src/ui` отрендерены в `/kitchen-sink` в тёмной и светлой теме, на телефоне и в альбоме.
+- WS эхает тестовое событие, клиент считает offset времени, переподключается после ухода в фон.
+- Планировщик крутится и логирует пустой тик, фейковый sender пишет в `push_deliveries`.
+- Сид наполняет БД, приложение показывает `GET /me` из реальной БД.
+- Новая сборка подхватывается без ручной очистки кэша Safari.
+
+### Слайс 1. Установка, вход, заведение
+
+Цель: владелец создаёт заведение, мастер ставит приложение на главный экран, входит по коду и видит свои залы.
+
+Состав: регистрация и логин аккаунта, создание заведения с планом по умолчанию, генерация и ротация кода, `POST /join`, rate limit по `join_attempts`, access-токен в памяти и refresh в httpOnly cookie с ротацией, `GET /me`, `PATCH /me` с темой, экран `/install` с определением браузера и standalone-режима, экран `/join` с `CodeInput` и выбором зала, автологин по cookie при запуске, подписка на пуши сразу после входа (`/push/vapid-key`, `POST /push/subscriptions`).
+
+Критерии приёмки:
+
+- Владелец регистрируется и получает заведение с планом по умолчанию.
+- Мастер открывает ссылку в Safari, видит инструкцию установки, ставит приложение, входит по коду, вводит имя, попадает в выбор зала.
+- Пока приложение открыто во вкладке, а не установлено, экран установки не пропускает дальше запроса разрешения и объясняет почему.
+- Второе устройство с тем же именем создаёт вторую сессию и вторую подписку, не второго мастера.
+- Неверный код отдаёт `invalid_join_code`, шестая попытка за минуту — `rate_limited` с `retry_after_sec`.
+- Истёкший access обновляется по cookie прозрачно для экрана, старый refresh после ротации не работает.
+- Заблокированный мастер получает `forbidden` на любом эндпоинте.
+- Смена темы в профиле переживает перезапуск приложения.
+
+Тесты: идемпотентность `join` с тем же `device_id`, ротация refresh и флаги cookie, rate limit на границе, контрактный тест `/me`, идемпотентность подписки по `endpoint`, unit на определение standalone-режима, Playwright на полный вход в обоих браузерах.
+
+### Слайс 2. Планировка зала
+
+Цель: администратор рисует зал со столами, барными местами и перегородками, все мастера видят одну схему.
+
+Состав: CRUD залов и объектов, батч-обновление позиций, архивация с проверкой занятости, редактор `/settings/layout` в альбоме (инструменты, создание, перетаскивание с привязкой к сетке, ручки размера, поворот с шагом 15 градусов, дубль, удаление), `HallMap` и `MiniMap` на SVG, pan и zoom двумя пальцами, подсветка пересечений с номерами, WS-событие `layout.updated`.
+
+Критерии приёмки:
+
+- Администратор создаёт зал 160×100, добавляет 22 стола, 3 барных места и 3 перегородки, задаёт номера, тащит объекты в расстановку реального зала. Всё сохраняется и выживает перезапуск.
+- Два номера в одном зале не дублируются, повтор отдаёт `validation_failed`. Перегородка номера не требует.
+- Поворот прилипает к 15 градусам и показывает текущий угол.
+- Пересечение двух объектов подсвечивается с их номерами и не блокирует сохранение.
+- Мастер на другом устройстве видит новую планировку сразу по `layout.updated`.
+- Объект с живым кальяном не архивируется, отдаёт `table_busy`.
+- Мастер без роли admin не открывает редактор и получает `forbidden` на эндпоинтах планировки.
+- Батч-обновление после перетаскивания идёт одним запросом.
+- Подпись объекта читается при любом масштабе, не меньше 12px.
+
+Тесты: валидация координат и размеров, уникальность номера при архивации и восстановлении, контрактный тест `layout.updated`, unit на привязку к сетке, на шаг поворота и на детект пересечений, интеграционный на батч в транзакции.
+
+### Слайс 3. Жизненный цикл кальяна
+
+Цель: ядро продукта. Кальян запускается, тикает, переносится, завершается, все мастера видят одно состояние.
+
+Состав: `POST /objects/{id}/hookah` с `Idempotency-Key` и материализацией событий, `transfer`, `finish`, `GET /halls/{id}/state`, планировщик, WS-события `hookah.*`, `service.due`, `service.missed`, главный экран в портрете (полоса задач, карта, мини-карта, таб-бар со счётчиком) и в альбоме (поле целиком, три `Stat`, список задач), шит объекта с кольцом таймера и таймлайном, экран `/tasks`, редьюсер WS-событий, восстановление по снапшоту при разрыве `seq`.
+
+Критерии приёмки:
+
+- Тап по объекту запускает кальян, контур зеленеет, счётчик идёт от нуля, все события плана лежат в БД сразу.
+- Повторный тап по занятому объекту отдаёт `table_occupied`, второго кальяна нет.
+- Тап по перегородке не делает ничего и не даёт запустить кальян.
+- Ретрай запроса с тем же `Idempotency-Key` отдаёт тот же кальян.
+- Барное место ведёт себя как стол: свой кальян, свой таймер, свой статус.
+- Второе устройство видит новый кальян в течение секунды.
+- На 5, 15, 30 минуте объект становится жёлтым у обоих мастеров, задача попадает в полосу и в счётчик таб-бара.
+- На 1:20 кальян уходит в `expired`, объект красный у всех.
+- Перенос со стола 15 на 22 на 20 минуте сохраняет счётчик и все будущие дедлайны, стол 15 освобождается. Перенос на перегородку отдаёт `partition_not_serviceable`.
+- Завершение освобождает объект, будущие события уходят в `cancelled`.
+- Убитый и переоткрытый WS восстанавливает состояние по снапшоту, разрыв `seq` тоже. Уход приложения в фон и возврат не оставляют экран со старым состоянием.
+- Клиент с часами, уехавшими на 10 минут, показывает верные счётчики.
+- Поворот телефона переключает портрет и альбом без потери состояния.
+
+Тесты: property-тесты `MaterializePlan`, идемпотентность каждого запроса планировщика, гонка двух стартов на одном объекте, инвариант неизменности `due_at` после подтверждения и переноса, контрактные тесты всех `hookah.*`, тест редьюсера на последовательности событий, `status.ts` и `TableStatus` против общей фикстуры, Playwright на двух вкладках как на двух мастерах.
+
+### Слайс 4. Уведомления и подтверждения
+
+Цель: мастер узнаёт о задаче с закрытым приложением и видит, кто задачу взял.
+
+Состав: `claim` и `confirm` с обработкой гонки, раннее подтверждение, WS-события `service.claimed` и `service.confirmed`, реальная отправка Web Push с VAPID, обработчик `push` в service worker с `tag` на событие, `notificationclick` с переходом по `deep_link`, кнопки действий в уведомлении на Android, бейдж на иконке, повторы и дедупликация, обработка 410 и 429, in-app баннер и звук при открытом приложении, экран профиля с состоянием уведомлений и временем последнего доставленного пуша.
+
+Критерии приёмки:
+
+- Приложение закрыто, дедлайн наступил, уведомление пришло на установленный PWA на iPhone и на Android.
+- Тап по уведомлению открывает приложение на экране нужного объекта, а не на главном.
+- На Android кнопки «Беру» и «Выполнено» работают прямо из уведомления. На iOS их нет, и мастер подтверждает в приложении за один тап после открытия.
+- «Беру» ставит `claimed_by`, у второго мастера появляется бейдж с именем.
+- Подтверждение гасит задачу у второго мастера и не сдвигает следующий дедлайн.
+- Два мастера жмут подтверждение одновременно, оба видят успех, в БД один `confirmed_by`.
+- Неподтверждённая задача даёт повтор через `push_repeat_sec`, максимум `push_max_attempts`, дальше `missed`. Повторное уведомление заменяет предыдущее, а не копится стопкой.
+- Мастер, подтвердивший задачу, повторов не получает.
+- Приложение открыто — приходит in-app баннер со звуком, дубля уведомления нет.
+- Удалённое с телефона приложение помечает подписку `expired` по ответу 410 и не ломает отправку остальным.
+- Профиль показывает, когда последний пуш дошёл до этого устройства.
+
+Тесты: идемпотентность вставки `push_deliveries`, гонка подтверждений в транзакции, путь ошибки push-сервиса (410, 429, таймаут) через фейк, контрактный тест payload, тест раннего подтверждения, Playwright на доставку пуша и `notificationclick` в Chromium.
+
+### Слайс 5. Настройки, роли, пилот
+
+Цель: заведение настраивает интервалы под себя, персонал управляем, приложение выдерживает живую смену.
+
+Состав: редактор плана `/settings/plan` с валидацией и предпросмотром, `PUT /venues/current/service-plan` с `plan.updated`, экран персонала (роли, блокировка, ротация кода), несколько залов с переключателем, пустые состояния и ошибки сети на всех экранах, баннер офлайна, светлая тема на всех экранах, иконки и сплеш, прогон в реальном заведении на двух устройствах в течение смены.
+
+Критерии приёмки:
+
+- Администратор меняет интервал стряхивания с 15 на 12 минут, новый кальян живёт по новому плану, уже запущенные — по старому.
+- План, нарушающий ограничения, отдаёт `plan_invalid` с причиной, приложение показывает её на поле.
+- Предпросмотр показывает первые 10 задач по времени до сохранения.
+- Изменение плана прилетает на устройства по `plan.updated`.
+- Владелец блокирует мастера, тот теряет доступ в течение секунды и не может войти заново по коду.
+- Переключение зала перерисовывает экран и переподписывает WS на новую комнату.
+- Обрыв сети показывает баннер, кнопки мутаций блокируются, после возврата связи состояние восстанавливается снапшотом.
+- Светлая тема читается на всех экранах, статусные цвета различимы.
+- Смена в реальном заведении прошла без перезагрузки приложения и без потери задач.
+
+Тесты: валидация плана на границах, контрактный тест `plan.updated`, интеграционный на изоляцию живых кальянов от смены плана, тест блокировки мастера, тест переподписки WS при смене зала, Playwright на офлайн-баннер и восстановление.
+
+---
+
+## 18. Что дальше v1
+
+Записано, чтобы не тянуть в v1: история смены и отчёты по мастерам, среднее время реакции, несколько заведений на одном аккаунте, офлайн-очередь мутаций, горизонтальное масштабирование WS через LISTEN/NOTIFY, интеграция с POS, направления оформления «Уголь», «Восток» и «Неон» как выбор в профиле, упаковка PWA в Google Play через Trusted Web Activity, когда появятся 25 USD и 12 тестировщиков.
