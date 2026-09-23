@@ -1,11 +1,12 @@
 # tech.md — Кальянный таймер
 
-**Версия ядра: v2** (2026-09-23)
+**Версия ядра: v3** (2026-09-23)
 
 Changelog:
 
 - v1 — первая версия. Стек, схема БД, доменные правила, HTTP и WS контракты, UI-кит, стратегия тестов, дорожная карта из 6 слайсов.
 - v2 — клиент переведён с Expo на PWA. Заменены: раздел 3 (стек клиента), 5 (структура), 10 (уведомления, Web Push вместо Expo Push), 12 (дизайн-система «Дым» из макета), 13 (Vitest и Playwright вместо Jest), 14 (раздача статики и VAPID), слайсы 0, 1, 2, 4, 5. Схема БД: `staff_sessions.expo_push_token` удалён, добавлена таблица `push_subscriptions`; refresh-токен переехал в httpOnly cookie; `tables.kind` (стол, барное место, перегородка); `halls.field_w`, `halls.field_h`; `staff.theme`; вид события `bowl`. Добавлены экраны «Задачи», альбомная раскладка зала и мини-карта.
+- v3 — контракты слайса 0. Раздел 11: типы `Staff`, `Venue`, `Hall`, `Me`, `HallState`. Раздел 9: `seq` считается на зал, ответ одному соединению не двигает `seq`, тип `echo`. Раздел 12: токены отступов, кеглей, пилюли, подложки и размеров. Раздел 3: зависимости сборки и тестов клиента, части Workbox. Разделы 5, 7, 8, 14: подкоманды бинаря, уточнения планировщика, `/healthz`, `X-Request-Id`, публичный `/push/vapid-key`, dev-токен и тестовый пуш до слайса 1, заголовки Caddy, раскладка сида.
 
 Правила работы с этим файлом:
 
@@ -90,6 +91,18 @@ Changelog:
 - Тестовый VPS: docker-compose, автодеплой из main.
 
 Запрет: новая зависимость добавляется только после записи в этот файл с бампом версии ядра.
+
+Дополнения v3, версии зафиксированы точно в `package.json` и `go.mod`:
+
+- `react-dom` 19 — рендер React в DOM.
+- `react-router` фиксируется на ветке 7, `typescript` на 6.0: `typescript-eslint` 8 поддерживает TypeScript ниже 6.1.
+- `@vitejs/plugin-react` — JSX и быстрый перезапуск модулей в Vite.
+- Части Workbox: `workbox-precaching` (precache оболочки), `workbox-routing` (навигация на `index.html`), `workbox-build` и `workbox-window` (обязательные peer-зависимости `vite-plugin-pwa`).
+- `jsdom` и `@testing-library/dom` — DOM-окружение для Vitest и peer-зависимость `@testing-library/react`.
+- `@playwright/test` — раннер Playwright. Он же рендерит PNG-иконки скриптом `web/scripts/icons.mjs`.
+- Типы: `@types/react`, `@types/react-dom`, `@types/node`.
+- Конфигурация ESLint: `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals`.
+- Go: новых прямых модулей нет. `jackc/puddle/v2` и `go.yaml.in/yaml/v3` приходят транзитивно от `pgx` и `goose`.
 
 ---
 
@@ -188,6 +201,26 @@ CLAUDE.md
 ```
 
 Файлы в `/contracts/fixtures` читают и Go-тесты, и Vitest-тесты. Один набор кейсов держит серверную и клиентскую реализацию доменных правил в согласии.
+
+Дополнения v3:
+
+```
+/server
+  cmd/api/                        один бинарь, подкоманды: serve (по умолчанию), migrate, seed, devtoken, pushtest
+  migrations/embed.go             встраивание SQL-файлов для goose
+  internal/domain/types.go        общие типы раздела 11
+  internal/push/handler.go        GET /push/vapid-key
+  internal/store/storetest/       временная БД на тест поверх TEST_DATABASE_URL
+  Dockerfile, .golangci.yml
+/web
+  src/store/me.ts                 стор ответа GET /me
+  src/push/registration.ts        регистрация service worker, проверка обновления, бейдж
+  src/features/update/            экран «доступна новая версия»
+  src/features/kitchen-sink/      роут /kitchen-sink
+/contracts
+  fixtures/me.json                пример ответа GET /me для контрактных тестов
+.github/workflows/                pr.yml (гейт на PR), deploy.yml (деплой из main)
+```
 
 ---
 
@@ -512,6 +545,13 @@ returning *;
 
 После каждого запроса сервис публикует WS-события и вставляет строки `push_deliveries` со `status = 'queued'`. Отправку делает отдельный воркер (тикер 5 секунд) через `push.Sender`.
 
+Уточнения v3:
+
+- Время тика приходит в запросы параметром вместо `now()`. Семантика та же, а тест управляет временем.
+- Запрос 2 берёт `missed_after_sec` из `plan_snapshot` своего кальяна, а не общим параметром: кальян живёт по снапшоту. События завершённого кальяна запрос 2 не трогает, они остаются в `due` для истории.
+- Строки `push_deliveries` ставятся на каждую подписку с `expired_at is null`, чья сессия не отозвана, а сотрудник заведения не заблокирован. Вставка идёт с `on conflict do nothing` по `(service_event_id, subscription_id, attempt)`.
+- В слайсе 0 воркер делает одну попытку: 2xx → `sent`, 404 и 410 → `expired` плюс `expired_at` у подписки, остальное → `failed`. Доставку по событию, которое уже не в `due`, воркер не отправляет и помечает `failed` с `error = 'event_not_due'`. Повторы и задержки 5, 15, 45 секунд приходят в слайсе 4.
+
 ### Время
 
 Сервер — единственный источник времени. `now` в домен передаётся аргументом, `time.Now()` живёт только в слое сервиса и планировщика.
@@ -623,6 +663,13 @@ POST   /service-events/{event_id}/confirm  → ServiceEvent
 
 `Idempotency-Key` — UUID, генерирует клиент перед запросом и переиспользует при ретраях. Повтор с тем же ключом отдаёт 200 и тот же кальян.
 
+Служебное, v3:
+
+- `GET /healthz` лежит вне `/api/v1` и не требует авторизации: 200 `{"status":"ok"}` при живой БД, иначе 500 `internal`. Caddy проксирует его на api.
+- Каждый ответ несёт заголовок `X-Request-Id`. Сервер переиспользует входящий, если это до 64 символов `[A-Za-z0-9-]`, иначе генерирует новый. Тот же id пишется в лог запроса.
+- `GET /push/vapid-key` не требует авторизации: публичный ключ VAPID не секретен, а экран уведомлений запрашивает его до входа.
+- Путь без маршрута и маршрут с неподходящим методом отдают 404 `not_found`.
+
 ---
 
 ## 9. WebSocket
@@ -646,12 +693,21 @@ POST   /service-events/{event_id}/confirm  → ServiceEvent
 - `seq` монотонно растёт в рамках заведения. Клиент видит разрыв — запрашивает снапшот через `GET /halls/{id}/state` и переинициализирует стор.
 - `ts` — серверное время отправки, клиент обновляет по нему свой offset.
 
+Уточнение v3 по `seq`, заменяет «в рамках заведения» здесь и в разделе 4:
+
+- `seq` монотонно растёт в рамках зала, то есть комнаты `hall_id`. Событие, которое касается двух залов (перенос между залами, `plan.updated`), уходит в каждую комнату со своим `seq`.
+- Рассылка в комнату увеличивает `seq` на 1. Ответ одному соединению (`state.snapshot`, `pong`, `error`) несёт текущий `seq` комнаты и его не увеличивает. До `subscribe` соединение получает `seq = 0` и `hall_id = null`.
+- Снапшот несёт `seq`, на котором снят. События с `seq` не больше него клиент пропускает, следующее ожидаемое — `seq + 1`. Событие, пришедшее между снятием снапшота и его отправкой, клиент применяет повторно, поэтому редьюсер идемпотентен.
+- Счётчик живёт в памяти процесса. Рестарт сервера рвёт соединения, клиент переподключается и берёт снапшот.
+- Клиент шлёт конверт `{v, type, data}`, остальные поля сервер не читает.
+
 Клиент → сервер:
 
 | type | data | эффект |
 |---|---|---|
 | `subscribe` | `{hall_id}` | подписка на комнату зала, ответ — `state.snapshot` |
 | `ping` | `{}` | ответ `pong` с `server_time` |
+| `echo` | `{payload}` | v3: рассылка `echo` в комнату зала, на которую подписано соединение; до `subscribe` ответ `error` с `validation_failed` |
 
 Сервер → клиент:
 
@@ -669,6 +725,7 @@ POST   /service-events/{event_id}/confirm  → ServiceEvent
 | `plan.updated` | `{plan: Plan}` |
 | `layout.updated` | `{hall_id, objects: Table[]}` |
 | `pong` | `{server_time}` |
+| `echo` | v3: `{payload, from_staff_id}` |
 | `error` | `{code, message}` |
 
 `HallState`:
@@ -810,6 +867,39 @@ export type Hookah = {
 };
 ```
 
+Типы v3:
+
+```ts
+export type Staff = {
+  id: string; venue_id: string; display_name: string;
+  role: Role; theme: Theme; blocked: boolean;
+};
+
+export type Venue = {
+  id: string; name: string; join_code: string; timezone: string;
+};
+
+export type Hall = {
+  id: string; venue_id: string; name: string;
+  field_w: number; field_h: number; sort_order: number;
+};
+
+// GET /me
+export type Me = { staff: Staff; venue: Venue; halls: Hall[] };
+
+// GET /halls/{hall_id}/state и data события state.snapshot
+export type HallState = {
+  server_time: string;
+  hall: Hall;
+  plan: Plan;
+  objects: HallObject[];   // без архивных, перегородки входят
+  hookahs: Hookah[];       // только active и expired, events полные
+  staff_online: { id: string; display_name: string }[];
+};
+```
+
+`join_code` видят все роли: раздел 10 требует показывать код в настройках для повторного входа. `blocked` равен `blocked_at is not null`.
+
 Правило: поле появляется сначала здесь и в разделе 6, потом в коде. Сессия, которой не хватает поля, останавливается и выдаёт `CONTRACT GAP`.
 
 ---
@@ -867,6 +957,27 @@ export type Hookah = {
 
 Объект на карте в «Дыме» не залит статусным цветом: только контур цветом статуса на фоне `--field`. Заливка со статусной прозрачностью — признак других направлений, здесь она равна нулю.
 
+Токены v3, значения из CSS макета. Одинаковы для обеих тем, кроме `--scrim`:
+
+```
+--sp1 2px   --sp2 4px   --sp3 6px   --sp4 8px   --sp5 10px
+--sp6 12px  --sp7 14px  --sp8 16px  --sp9 18px  --sp10 24px     отступы
+--fs10 10px --fs11 11px --fs12 12px --fs13 13px --fs14 14px --fs15 15px
+--fs16 16px --fs17 17px --fs18 18px --fs20 20px --fs44 44px     кегли
+--lh 1.25                                                       межстрочный
+--rp 999px          радиус пилюли: бейдж, чип, счётчик таб-бара
+--h-lg 52px  --h-md 46px  --h-sm 38px                           высота кнопок lg, md, sm
+--ib 44px           иконочная кнопка
+--tabbar 64px  --cnt 18px                                       таб-бар и счётчик задач
+--task-w 236px  --task-h 112px                                  карточка задачи
+--ring 196px  --ring-w 12px                                     кольцо таймера
+--label-min 12px    минимальная подпись объекта на карте
+--target 44px       минимальная цель касания
+--scrim   тёмная rgb(0 0 0 / 0.6), светлая rgb(20 22 28 / 0.32)  подложка шита и диалога
+```
+
+Оттенки поверх статуса (фон бейджа, выделение инструмента) смешиваются из токенов через `color-mix`, новых цветов не вводят.
+
 Размеры, обязательные к соблюдению:
 
 ```
@@ -914,6 +1025,8 @@ export type Hookah = {
 | `Spinner` | `size?` |
 | `TabBar` | `items: [{icon, title, badge?}], value, onChange` |
 
+Уточнение v3 к таблице: `HallMap` дополнительно принимает `onViewportChange?: (viewport: {x, y, w, h}) => void`, видимую область в единицах поля. `MiniMap.viewport` имеет тот же тип. Без этого родитель не может нарисовать рамку мини-карты и чип масштаба. `ObjectShape` получает масштаб и признак пересечения через контекст `HallMap`, его публичные пропсы не меняются. `Countdown.target` и `Countdown.from` — ISO-строки времени из API. Режим `down` показывает остаток до `target`, после дедлайна со знаком «+». Режим `up` показывает прошедшее время от `from`, а без `from` от `target`.
+
 Иконки — один набор штрихового SVG 24×24, толщина 2, `currentColor`, в `src/ui/icons.tsx`. Набор из макета: check, close, plus, minus, back, flame, clock, alert, hand, swap, stop, settings, user, grid, list, trash, undo, redo, copy, cursor, wall, bar, circle, square, rect, pinch, save, wifi, door. Иконочные библиотеки не подключаем.
 
 Запрет: своя вёрстка кнопок и карточек внутри фичи, цвета и отступы литералами. Не хватает компонента — добавляешь его в `src/ui`, записываешь в эту таблицу, бампаешь версию ядра.
@@ -933,6 +1046,8 @@ export type Hookah = {
 | `/settings/staff` | персонал, роли, блокировка, ротация кода |
 | `/settings/profile` | имя, тема, состояние уведомлений, последний доставленный пуш |
 | `/kitchen-sink` | проверка компонентов, исключён из production-сборки |
+
+Экраны v3: в слайсе 0 эталонная вертикаль `GET /me` живёт на `/settings/profile` вместе с блоками уведомлений и связи, `/` ведёт туда же до слайса 1. `/kitchen-sink` на телефоне открывается через dev-сервер Vite в локальной сети. Экран «доступна новая версия» собран из `Sheet` и `Button`.
 
 Главный экран держит одно требование: мастер за 3 секунды видит, какие объекты требуют внимания. Жёлтые и красные поднимаются в полосу задач наверх, карта ниже.
 
@@ -1016,6 +1131,13 @@ timer.example.kz {
 
 `sw.js` и `index.html` без кэша, иначе мастера останутся на старой версии. Хэшированные ассеты кэшируются навсегда.
 
+Уточнения v3:
+
+- Caddy ставит `Cache-Control: no-cache` на все пути, кроме `/assets/*`. `try_files` отдаёт `index.html` по любому пути SPA, а матчер `/index.html` из примера выше глубокие ссылки не покрывает. `/healthz` проксируется на api.
+- Service worker не обрабатывает `/api` (network-only), как требуют раздел 12 и `CLAUDE.md`. Network-first из раздела 3 не применяется.
+- До слайса 1 доступ к `/me` и WS даёт dev-токен. `make token` вызывает `api devtoken`, та выпускает JWT мастеру из сида и отказывает при `APP_ENV=prod`. Клиент читает переменную `VITE_DEV_ACCESS_TOKEN` только в dev-сборке Vite.
+- `api pushtest` отправляет тестовый пуш на подписку из JSON (`PushSubscription.toJSON()`) через текущий `PUSH_PROVIDER`. Реальная доставка требует `PUSH_PROVIDER=webpush` и ключей VAPID и идёт только с тестового VPS.
+
 ### Миграции
 
 `goose` в `server/migrations`, нумерация по порядку. Применяются командой в деплой-шаге, в PR-гейте прогоняются на эфемерном Postgres. Применённый файл не редактируется.
@@ -1023,6 +1145,8 @@ timer.example.kz {
 ### Сид
 
 `server/seed/seed.go` — одно заведение, два зала (основной и VIP за перегородкой), 22 стола, 3 барных места, 3 перегородки, три мастера, план сервиса из раздела 7, два живых кальяна в разных фазах. Команда `make seed`. Один набор фикстур для разработки, тестов и фейков; те же данные, что в макете.
+
+Раскладка сида, v3: зал «Зал у окна» держит столы 1–18, барные места Б1–Б3 и три перегородки с координатами из макета, зал «VIP» держит столы V1–V4. Сид создаёт трём мастерам сессии и подписки с фиктивными `endpoint`, чтобы фейковый sender писал в `push_deliveries`. На непустой БД сид отказывает без флага `-reset`, а `-reset` при `APP_ENV=prod` запрещён.
 
 ### CI
 
