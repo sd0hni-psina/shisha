@@ -1,0 +1,60 @@
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+import { defineConfig } from 'vitest/config';
+
+const apiOrigin = 'http://localhost:8080';
+
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      // Registration lives in src/push/registration.ts so the update prompt controls it.
+      injectRegister: false,
+      // public/manifest.webmanifest is the single source for the manifest.
+      manifest: false,
+      injectManifest: {
+        // Shell, fonts, icons and sound only. /api never lands in dist, so it is never precached.
+        globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest,mp3}'],
+      },
+      devOptions: { enabled: false },
+    }),
+  ],
+  server: {
+    // Listen on the LAN so a phone can open /kitchen-sink from the dev machine.
+    host: true,
+    proxy: {
+      '/api': { target: apiOrigin, ws: true },
+      '/healthz': { target: apiOrigin },
+    },
+    fs: {
+      // Shared fixtures live in ../contracts.
+      allow: ['..'],
+    },
+  },
+  build: {
+    assetsDir: 'assets',
+  },
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['src/**/*.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          environment: 'jsdom',
+          include: ['src/**/*.test.tsx'],
+        },
+      },
+    ],
+  },
+});
