@@ -1,0 +1,60 @@
+name: shisha
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: hookah
+      POSTGRES_PASSWORD: hookah
+      POSTGRES_DB: hookah
+    # Loopback only: the VPS runs the same file, and the database must not face the internet.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hookah -d hookah"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    build: ./server
+    command: ["serve"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # .env points at localhost for `make api` on the host; inside the compose network the database is `postgres`.
+      DATABASE_URL: postgres://hookah:hookah@postgres:5432/hookah?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    profiles: ["vps"]
+    depends_on:
+      - api
+    environment:
+      # Empty on a dev machine; Caddy refuses to start without a site address, which is the intent.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web/dist:/srv/web:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

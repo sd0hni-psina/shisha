@@ -1,0 +1,44 @@
+# One origin for the PWA and the API: the refresh cookie stays same-origin and CORS is not needed.
+{$PUBLIC_ORIGIN} {
+	encode zstd gzip
+
+	# Default for every path except hashed assets. Deferred, so an explicit Cache-Control
+	# from the API or from the asset block below wins.
+	header ?Cache-Control "no-cache"
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle /ws {
+		reverse_proxy api:8080
+	}
+
+	handle /healthz {
+		reverse_proxy api:8080
+	}
+
+	# Hashed build output. No SPA fallback here: a missing chunk must be a 404,
+	# never index.html cached as immutable.
+	handle /assets/* {
+		root * /srv/web
+		@asset file
+		header @asset Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# SPA shell. try_files serves index.html for every deep link, so no-cache must cover
+	# all of these paths, not only /index.html and /sw.js.
+	handle {
+		root * /srv/web
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Errors skip the deferred default above; a cached 404 for a chunk would outlive the deploy that fixes it.
+	handle_errors {
+		header Cache-Control "no-cache"
+		respond "{err.status_code} {err.status_text}"
+	}
+}
