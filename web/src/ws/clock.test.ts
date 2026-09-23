@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { deviceNow, getOffsetMs, resetClockForTests, serverNow, syncClock } from './clock';
+
+const SERVER_TIME = '2026-09-23T18:04:05.000Z';
+const SERVER_MS = Date.parse(SERVER_TIME);
+const TEN_MINUTES = 10 * 60 * 1000;
+const TOLERANCE_MS = 5;
+
+describe('server clock', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetClockForTests();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetClockForTests();
+  });
+
+  it('follows the device clock until the first sync', () => {
+    vi.setSystemTime(SERVER_MS);
+
+    expect(getOffsetMs()).toBe(0);
+    expect(serverNow()).toBe(SERVER_MS);
+  });
+
+  it('shows server time on a device that runs 10 minutes behind', () => {
+    vi.setSystemTime(SERVER_MS - TEN_MINUTES);
+
+    syncClock(SERVER_TIME);
+
+    expect(Math.abs(getOffsetMs() - TEN_MINUTES)).toBeLessThanOrEqual(TOLERANCE_MS);
+    expect(Math.abs(serverNow() - SERVER_MS)).toBeLessThanOrEqual(TOLERANCE_MS);
+  });
+
+  it('keeps the offset while device time advances', () => {
+    vi.setSystemTime(SERVER_MS - TEN_MINUTES);
+    syncClock(SERVER_TIME);
+
+    vi.advanceTimersByTime(90_000);
+
+    expect(Math.abs(serverNow() - (SERVER_MS + 90_000))).toBeLessThanOrEqual(TOLERANCE_MS);
+  });
+
+  it('shows server time on a device that runs ahead', () => {
+    vi.setSystemTime(SERVER_MS + TEN_MINUTES);
+
+    syncClock(SERVER_TIME);
+
+    expect(Math.abs(serverNow() - SERVER_MS)).toBeLessThanOrEqual(TOLERANCE_MS);
+  });
+
+  it('places the server stamp at the midpoint of a round trip', () => {
+    const sentAt = SERVER_MS - TEN_MINUTES;
+    const receivedAt = sentAt + 400;
+    vi.setSystemTime(receivedAt);
+
+    syncClock(SERVER_TIME, sentAt, receivedAt);
+
+    expect(getOffsetMs()).toBe(SERVER_MS - (sentAt + 200));
+    expect(serverNow()).toBe(SERVER_MS + 200);
+  });
+
+  it('uses the current device time as the receive stamp when it is omitted', () => {
+    const sentAt = SERVER_MS - 300;
+    vi.setSystemTime(SERVER_MS + 300);
+
+    syncClock(SERVER_TIME, sentAt);
+
+    expect(getOffsetMs()).toBe(0);
+  });
+
+  it('uses an explicit receive stamp without a send stamp', () => {
+    vi.setSystemTime(SERVER_MS + 5_000);
+
+    syncClock(SERVER_TIME, undefined, SERVER_MS - 1_000);
+
+    expect(getOffsetMs()).toBe(1_000);
+  });
+
+  it('accepts the nanosecond precision and offsets that Go emits', () => {
+    vi.setSystemTime(SERVER_MS);
+
+    syncClock('2026-09-23T23:04:06.123456789+05:00');
+
+    expect(getOffsetMs()).toBe(1_123);
+  });
+
+  it.each([
+    ['an empty string', ''],
+    ['a word', 'not a date'],
+    ['a bare number', '1'],
+    ['a date without time', '2026-09-23'],
+    ['an impossible date', '2026-13-45T25:61:61Z'],
+  ])('ignores %s and keeps the last good offset', (_name, garbage) => {
+    vi.setSystemTime(SERVER_MS - TEN_MINUTES);
+    syncClock(SERVER_TIME);
+    const before = getOffsetMs();
+
+    syncClock(garbage);
+
+    expect(getOffsetMs()).toBe(before);
+  });
+
+  it('ignores a round trip with non-finite or reversed stamps', () => {
+    vi.setSystemTime(SERVER_MS - TEN_MINUTES);
+    syncClock(SERVER_TIME);
+    const before = getOffsetMs();
+
+    syncClock(SERVER_TIME, Number.NaN, SERVER_MS);
+    syncClock(SERVER_TIME, SERVER_MS, Number.POSITIVE_INFINITY);
+    syncClock(SERVER_TIME, SERVER_MS + 500, SERVER_MS);
+
+    expect(getOffsetMs()).toBe(before);
+  });
+
+  it('exposes the raw device clock for round-trip stamps', () => {
+    vi.setSystemTime(SERVER_MS - TEN_MINUTES);
+    syncClock(SERVER_TIME);
+
+    expect(deviceNow()).toBe(SERVER_MS - TEN_MINUTES);
+  });
+});
