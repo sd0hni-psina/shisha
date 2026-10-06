@@ -2,7 +2,12 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 
-const apiOrigin = 'http://localhost:8080';
+// Playwright points preview at its own API on a seeded database (tech.md §14 v4).
+const apiOrigin = process.env.API_ORIGIN ?? 'http://localhost:8080';
+const proxy = {
+  '/api': { target: apiOrigin, ws: true },
+  '/healthz': { target: apiOrigin },
+};
 
 export default defineConfig({
   plugins: [
@@ -25,14 +30,14 @@ export default defineConfig({
   server: {
     // Listen on the LAN so a phone can open /kitchen-sink from the dev machine.
     host: true,
-    proxy: {
-      '/api': { target: apiOrigin, ws: true },
-      '/healthz': { target: apiOrigin },
-    },
+    proxy,
     fs: {
       // Shared fixtures live in ../contracts.
       allow: ['..'],
     },
+  },
+  preview: {
+    proxy,
   },
   build: {
     assetsDir: 'assets',

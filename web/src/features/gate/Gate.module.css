@@ -1,0 +1,9 @@
+.center {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  gap: var(--sp6);
+  padding: var(--sp10);
+  color: var(--mu);
+  font-size: var(--fs14);
+}

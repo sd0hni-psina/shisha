@@ -49,6 +49,12 @@ const (
 	VIPHall  = "VIP"
 	JoinCode = "4815"
 	Owner    = "Владелец"
+	// OwnerEmail and OwnerPassword log the owner in on a seeded database (tech.md §14 v4).
+	OwnerEmail    = "owner@example.kz"
+	OwnerPassword = "kalyan-4815" //nolint:gosec // a documented development password, the seed refuses -reset in prod
+	// OwnerPasswordHash is OwnerPassword hashed once with auth.DefaultPasswordIterations: hashing on every
+	// seed would add most of a second per integration test under -race. seed_test checks the pair.
+	OwnerPasswordHash = "pbkdf2-sha256$600000$L1jpvYNYk9u/QM9j8csxow$fal8XaZQz1r6plv3Rdm6gCPA/VBRCM+0UrH/UAWVbaQ" //nolint:gosec // hash of the documented development password
 )
 
 // Masters of the venue; the first two appear in the mockup.
@@ -145,11 +151,10 @@ func fill(ctx context.Context, tx pgx.Tx, now time.Time, res *Result) error {
 		return fmt.Errorf("marshal plan: %w", err)
 	}
 
-	// Password login arrives in slice 1; "!" matches no password hash, so nobody can log in as the owner yet.
 	var accountID string
 	if err := tx.QueryRow(ctx,
-		`insert into accounts (email, password_hash, display_name) values ('owner@example.kz', '!', $1) returning id`,
-		Owner).Scan(&accountID); err != nil {
+		`insert into accounts (email, password_hash, display_name) values ($1, $2, $3) returning id`,
+		OwnerEmail, OwnerPasswordHash, Owner).Scan(&accountID); err != nil {
 		return fmt.Errorf("insert owner account: %w", err)
 	}
 	if err := tx.QueryRow(ctx, `

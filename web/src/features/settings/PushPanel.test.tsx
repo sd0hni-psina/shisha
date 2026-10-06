@@ -12,6 +12,7 @@ const push = vi.hoisted(() => ({
   isStandalone: vi.fn(),
   subscribePush: vi.fn(),
   getVapidKey: vi.fn(),
+  enablePush: vi.fn(() => Promise.resolve('subscribed')),
 }));
 
 vi.mock('../../push/permission', () => ({
@@ -25,6 +26,7 @@ vi.mock('../../push/subscribe', () => ({
   PushUnsupportedError: class extends Error {},
 }));
 vi.mock('../../api/endpoints', () => ({ getVapidKey: push.getVapidKey }));
+vi.mock('../../push/sync', () => ({ enablePush: push.enablePush }));
 
 function device(o: { ios: boolean; standalone: boolean; permission: string }) {
   push.isIos.mockReturnValue(o.ios);
@@ -37,6 +39,14 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('PushPanel', () => {
+  it('stores the subscription for this session right after the permission is granted', async () => {
+    device({ ios: false, standalone: true, permission: 'default' });
+    push.requestPermission.mockResolvedValue('granted');
+    render(<PushPanel />);
+    fireEvent.click(screen.getByRole('button', { name: ru.push.allow }));
+    await waitFor(() => expect(push.enablePush).toHaveBeenCalledWith(expect.anything(), { prompt: false }));
+  });
+
   it('in an iPhone tab explains the install path and never asks the system', async () => {
     device({ ios: true, standalone: false, permission: 'default' });
     push.requestPermission.mockResolvedValue('needs_install');

@@ -62,11 +62,29 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    # Playwright logs in against the real API on a seeded database (tech.md §14 v4).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hookah
+          POSTGRES_PASSWORD: hookah
+          POSTGRES_DB: hookah_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hookah -d hookah_e2e"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -87,6 +105,7 @@ jobs:
         run: npm run e2e
         env:
           CI: 'true'
+          E2E_DATABASE_URL: postgres://hookah:hookah@localhost:5432/hookah_e2e?sslmode=disable
       - name: keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@v4

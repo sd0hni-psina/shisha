@@ -187,7 +187,8 @@ func TestWorkerDoesNotPushASettledTask(t *testing.T) {
 
 func TestVapidKeyIsPublic(t *testing.T) {
 	mux := http.NewServeMux()
-	push.NewHandler("BPublicKey").Register(mux)
+	// The subscription routes are not hit here; they need no service and pass through the guard.
+	push.NewHandler("BPublicKey", nil, func(next http.Handler) http.Handler { return next }).Register(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/push/vapid-key", nil))
 	require.Equal(t, http.StatusOK, rec.Code)

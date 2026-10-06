@@ -29,7 +29,8 @@ const payload = {
     hall_id: HALL_ID,
     kind: 'shake',
     due_at: '2026-09-23T18:15:00Z',
-    deep_link: '/settings/profile?from=push',
+    // Any route works; /install renders without a session or an installed app.
+    deep_link: '/install?from=push',
   },
   actions: [
     { action: 'claim', title: 'Беру' },
@@ -87,10 +88,10 @@ async function pushInWorker(context: BrowserContext, data: unknown): Promise<voi
 }
 
 test.describe('installable shell', () => {
-  test('opens the profile, registers the service worker and links a valid manifest', async ({ page, request }) => {
+  test('opens the install screen in a tab, registers the service worker and links a valid manifest', async ({ page, request }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/settings\/profile$/);
-    await expect(page.getByRole('heading', { name: ru.profile.title, exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/install$/);
+    await expect(page.getByRole('heading', { name: ru.install.title, exact: true })).toBeVisible();
     await waitForControl(page);
 
     const href = await page.locator('link[rel="manifest"]').getAttribute('href');
@@ -114,7 +115,7 @@ test.describe('installable shell', () => {
   });
 
   test('keeps the shell and fonts in the precache but never the API', async ({ page }) => {
-    await page.goto('/settings/profile');
+    await page.goto('/install');
     await waitForControl(page);
     const cached = await page.evaluate(async () => {
       const urls: string[] = [];
@@ -132,12 +133,12 @@ test.describe('installable shell', () => {
 
   test('opens the shell offline while the API stays unreachable', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'Playwright WebKit fails offline navigations served by a service worker; the iPhone check is manual');
-    await page.goto('/settings/profile');
+    await page.goto('/install');
     await waitForControl(page);
 
     await context.setOffline(true);
-    await page.goto('/settings/profile');
-    await expect(page.getByRole('heading', { name: ru.profile.title, exact: true })).toBeVisible();
+    await page.goto('/install');
+    await expect(page.getByRole('heading', { name: ru.install.title, exact: true })).toBeVisible();
     const apiReached = await page.evaluate(async () => {
       try {
         await fetch('/api/v1/me');
@@ -157,7 +158,7 @@ test.describe('push', () => {
   test.use({ permissions: ['notifications'] });
 
   test('tags every notification with its event so a repeat replaces it instead of stacking', async ({ page, context }) => {
-    await page.goto('/settings/profile');
+    await page.goto('/install');
     await waitForControl(page);
     await recordNotifications(context);
 
@@ -172,7 +173,7 @@ test.describe('push', () => {
   });
 
   test('shows a generic notification for a payload outside the contract', async ({ page, context }) => {
-    await page.goto('/settings/profile');
+    await page.goto('/install');
     await waitForControl(page);
     await recordNotifications(context);
     await pushInWorker(context, { title: 'Стол 15', tag: 'wrong-tag', renotify: false });
@@ -182,7 +183,7 @@ test.describe('push', () => {
   });
 
   test('opens the deep link of the notification on tap', async ({ page, context }) => {
-    await page.goto('/settings/profile');
+    await page.goto('/install');
     await waitForControl(page);
     // A real tap cannot be scripted and NotificationEvent needs a displayed notification, so the
     // handler gets the event shape it reads: notification.data, notification.close and waitUntil.
@@ -194,11 +195,11 @@ test.describe('push', () => {
       });
       (self as unknown as WorkerScope).dispatchEvent(event);
     }, payload.data);
-    await expect(page).toHaveURL(/\/settings\/profile\?from=push$/);
+    await expect(page).toHaveURL(/\/install\?from=push$/);
   });
 
   test('never leaves the app origin whatever the deep link says', async ({ page, context }) => {
-    await page.goto('/settings/profile');
+    await page.goto('/install');
     await waitForControl(page);
     await worker(context).evaluate(() => {
       const event = new Event('notificationclick');
@@ -208,8 +209,8 @@ test.describe('push', () => {
       });
       (self as unknown as WorkerScope).dispatchEvent(event);
     });
-    // "/" redirects to the profile in slice 0: the app stays on its own origin.
-    await expect(page).toHaveURL(/^http:\/\/localhost:4173\/settings\/profile$/);
+    // "/" leads a browser tab to /install: the app stays on its own origin.
+    await expect(page).toHaveURL(/^http:\/\/localhost:4173\/install$/);
   });
 });
 
@@ -221,7 +222,7 @@ test.describe('update', () => {
     const context = await browser.newContext({ baseURL: site.url });
     try {
       const page = await context.newPage();
-      await page.goto('/settings/profile');
+      await page.goto('/install');
       await waitForControl(page);
 
       // A deploy changes sw.js; the app checks for it when it comes back to the foreground.
@@ -235,7 +236,7 @@ test.describe('update', () => {
       await expect(dialog).toBeVisible({ timeout: 15_000 });
       await dialog.getByRole('button', { name: ru.pwa.update.apply }).click();
       await page.waitForLoadState('load');
-      await expect(page.getByRole('heading', { name: ru.profile.title, exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: ru.install.title, exact: true })).toBeVisible();
       await expect(page.getByRole('dialog', { name: ru.pwa.update.title })).toHaveCount(0);
     } finally {
       await context.close();

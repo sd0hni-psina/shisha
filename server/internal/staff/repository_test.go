@@ -94,12 +94,12 @@ func TestUpsertSessionIsIdempotentPerDevice(t *testing.T) {
 	ctx := t.Context()
 	pool, res := seeded(t)
 	repo := staff.NewRepository()
-	first, err := repo.UpsertSession(ctx, pool, res.Staff["Ерлан"], "devtoken", "cli", "hash-1")
+	first, err := repo.UpsertSession(ctx, pool, res.Staff["Ерлан"], "devtoken", "cli", "hash-1", seedNow)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `update staff_sessions set revoked_at = now() where id = $1`, first)
 	require.NoError(t, err)
 
-	second, err := repo.UpsertSession(ctx, pool, res.Staff["Ерлан"], "devtoken", "cli", "hash-2")
+	second, err := repo.UpsertSession(ctx, pool, res.Staff["Ерлан"], "devtoken", "cli", "hash-2", seedNow.Add(time.Minute))
 	require.NoError(t, err)
 	require.Equal(t, first, second, "one device keeps one session")
 

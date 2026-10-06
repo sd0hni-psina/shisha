@@ -48,12 +48,23 @@ func TestWireTypesHaveTheKeysOfTheSpec(t *testing.T) {
 			"started_by", "started_by_name", "status", "events")},
 		{"HallState", domain.HallState{}, sorted("server_time", "hall", "plan", "objects", "hookahs", "staff_online")},
 		{"Plan", domain.Plan{}, sorted("version", "steps", "warn_before_sec", "grace_sec", "missed_after_sec", "push_repeat_sec", "push_max_attempts")},
+		{"AccountSession", domain.AccountSession{}, sorted("access_token", "venue")},
+		{"JoinSession", domain.JoinSession{}, sorted("access_token", "venue", "halls")},
+		{"AccessToken", domain.AccessToken{}, sorted("access_token")},
+		{"JoinCode", domain.JoinCode{}, sorted("join_code")},
+		{"PushSubscriptionInput", domain.PushSubscriptionInput{}, sorted("endpoint", "keys", "standalone")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, keysOf(t, tc.v))
 		})
 	}
+}
+
+func TestJoinSessionEncodesNoHallsAsAnEmptyList(t *testing.T) {
+	raw, err := json.Marshal(domain.JoinSession{})
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"halls":[]`)
 }
 
 func TestEmptyListsEncodeAsArraysAndNullableFieldsAsNull(t *testing.T) {

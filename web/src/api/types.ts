@@ -75,3 +75,22 @@ export type HallState = {
   hookahs: Hookah[];
   staff_online: { id: string; display_name: string }[];
 };
+
+// v4: POST /auth/register, POST /auth/login
+export type AccountSession = { access_token: string; venue: Venue };
+
+// v4: POST /join
+export type JoinSession = { access_token: string; venue: Venue; halls: Hall[] };
+
+// v4: POST /auth/refresh
+export type AccessToken = { access_token: string };
+
+// v4: POST /push/subscriptions; DELETE takes the endpoint only
+export type PushSubscriptionInput = {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  standalone: boolean;
+};
+
+// v4: POST /venues/current/rotate-code
+export type JoinCode = { join_code: string };

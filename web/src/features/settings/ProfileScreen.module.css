@@ -63,3 +63,17 @@
   gap: var(--sp4);
   font-size: var(--fs15);
 }
+
+.theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp6);
+  padding: var(--sp7);
+}
+
+.notice {
+  margin: 0;
+  color: var(--re);
+  font-size: var(--fs14);
+}

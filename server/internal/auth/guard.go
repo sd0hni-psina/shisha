@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,9 +11,18 @@ import (
 	"shisha/server/internal/httpx"
 )
 
-// Guard admits requests with a valid "Authorization: Bearer <token>" and puts the claims in the context.
-// Everything else gets 401 unauthorized in the unified format.
-func Guard(i *Issuer, now func() time.Time) func(http.Handler) http.Handler {
+// Members confirms in the database that verified claims still stand: the member exists in the venue of
+// the token, the session belongs to them and is not revoked, and they are not blocked (tech.md §8 v4).
+// A signature alone cannot tell, since a token outlives a block or a logout by up to ACCESS_TTL.
+// Implemented by staff.Service.
+type Members interface {
+	Authorize(ctx context.Context, c Claims) (domain.Staff, error)
+}
+
+// Guard admits requests with a valid "Authorization: Bearer <token>" whose member and session still
+// stand, and puts the claims in the context with the role the database holds now. A missing or dead
+// token or session gets 401 unauthorized, a blocked member 403 forbidden.
+func Guard(i *Issuer, now func() time.Time, members Members) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token, ok := bearer(r.Header.Get("Authorization"))
@@ -25,6 +35,12 @@ func Guard(i *Issuer, now func() time.Time) func(http.Handler) http.Handler {
 				httpx.WriteError(w, r, fmt.Errorf("guard: %w", err))
 				return
 			}
+			member, err := members.Authorize(r.Context(), c)
+			if err != nil {
+				httpx.WriteError(w, r, fmt.Errorf("guard: %w", err))
+				return
+			}
+			c.Role = member.Role
 			next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), c)))
 		})
 	}

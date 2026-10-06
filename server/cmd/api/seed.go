@@ -38,7 +38,8 @@ func runSeed(ctx context.Context, a app, args []string) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	_, err = fmt.Fprintf(os.Stdout, "seeded venue %s, join code %s, halls %d, staff %v\n", res.VenueID, seed.JoinCode, len(res.Halls), names)
+	_, err = fmt.Fprintf(os.Stdout, "seeded venue %s, join code %s, halls %d, staff %v, owner login %s\n",
+		res.VenueID, seed.JoinCode, len(res.Halls), names, seed.OwnerEmail)
 	if err != nil {
 		return fmt.Errorf("seed: print summary: %w", err)
 	}

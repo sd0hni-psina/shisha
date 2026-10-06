@@ -1,9 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ApiError, errorText, NetworkError } from '../../api/errors';
+import type { Theme } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
-import { AppBar, Card, EmptyState, Screen, Spinner } from '../../ui';
+import { readSelectedHall } from '../../store/prefs';
+import { useSessionStore } from '../../store/session';
+import { AppBar, Button, Card, EmptyState, Screen, SegmentedControl, Spinner } from '../../ui';
 import { ConnectionPanel } from './ConnectionPanel';
 import { PushPanel } from './PushPanel';
 import styles from './ProfileScreen.module.css';
@@ -12,7 +15,7 @@ const t = ru.profile;
 
 function errorMessage(err: Error | null): string {
   if (err instanceof ApiError) {
-    return err.code === 'unauthorized' ? t.noSession : errorText(err.code);
+    return errorText(err.code);
   }
   if (err instanceof NetworkError) {
     return t.offline;
@@ -29,6 +32,10 @@ export default function ProfileScreen() {
   const me = useMeStore((s) => s.me);
   const error = useMeStore((s) => s.error);
   const load = useMeStore((s) => s.load);
+  const setTheme = useMeStore((s) => s.setTheme);
+  const logout = useSessionStore((s) => s.logout);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (status === 'idle') {
@@ -36,7 +43,31 @@ export default function ProfileScreen() {
     }
   }, [status, load]);
 
-  const firstHall = me?.halls[0];
+  // The hall picked on /join, or the first one; the hall screen of slice 3 takes this over.
+  const selected = readSelectedHall();
+  const hall = me?.halls.find((h) => h.id === selected) ?? me?.halls[0];
+
+  const themes: { value: Theme; label: string }[] = [
+    { value: 'dark', label: t.themes.dark },
+    { value: 'light', label: t.themes.light },
+  ];
+
+  const changeTheme = (theme: Theme) => {
+    setNotice(null);
+    setTheme(theme).catch((err: unknown) => setNotice(err instanceof ApiError ? errorText(err.code) : t.themeFailed));
+  };
+
+  const leave = async () => {
+    setLeaving(true);
+    setNotice(null);
+    try {
+      // The session guard sends the screen to /join once the session is gone.
+      await logout();
+    } catch {
+      setNotice(t.logoutFailed);
+      setLeaving(false);
+    }
+  };
 
   return (
     <Screen scroll>
@@ -62,9 +93,13 @@ export default function ProfileScreen() {
                 <dd>{me.venue.name}</dd>
                 <dt>{t.joinCode}</dt>
                 <dd className={styles.mono}>{me.venue.join_code}</dd>
-                <dt>{t.theme}</dt>
-                <dd>{t.themes[me.staff.theme]}</dd>
               </dl>
+            </Card>
+            <Card>
+              <div className={styles.theme}>
+                <h2 className={styles.heading}>{t.theme}</h2>
+                <SegmentedControl options={themes} value={me.staff.theme} onChange={changeTheme} />
+              </div>
             </Card>
             <Card>
               <div className={styles.halls}>
@@ -80,7 +115,13 @@ export default function ProfileScreen() {
               </div>
             </Card>
             <PushPanel />
-            {firstHall !== undefined && <ConnectionPanel hallId={firstHall.id} />}
+            {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
+            {notice !== null && (
+              <p className={styles.notice} role="alert">
+                {notice}
+              </p>
+            )}
+            <Button title={t.logout} onClick={() => void leave()} variant="gdan" size="md" icon="door" loading={leaving} />
           </>
         )}
       </div>

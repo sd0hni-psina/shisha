@@ -25,3 +25,16 @@ func NotFound(err error) error {
 	}
 	return err
 }
+
+// uniqueViolation is what Postgres says when an insert or update hits a unique index.
+const uniqueViolation = "23505"
+
+// IsUniqueViolation reports whether err is a unique index violation, optionally of one named
+// constraint. Repositories use it to turn a race lost to another row into a typed answer.
+func IsUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != uniqueViolation {
+		return false
+	}
+	return constraint == "" || pgErr.ConstraintName == constraint
+}

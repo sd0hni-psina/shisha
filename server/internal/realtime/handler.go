@@ -26,18 +26,15 @@ const (
 	readLimit      = 16 << 10
 )
 
-// StaffDirectory resolves the display name shown in staff_online. Implemented by staff.Service.
-type StaffDirectory interface {
-	DisplayName(ctx context.Context, venueID, staffID string) (string, error)
-}
-
 type HandlerConfig struct {
 	Hub         *Hub
 	Issuer      *auth.Issuer
 	Snapshotter Snapshotter
-	Staff       StaffDirectory
-	Clock       func() time.Time
-	Logger      *slog.Logger
+	// Staff checks the member and the session behind the token, as the HTTP guard does, and gives
+	// the name shown in staff_online.
+	Staff  auth.Members
+	Clock  func() time.Time
+	Logger *slog.Logger
 	// AllowedOrigins are host patterns besides the page's own host, e.g. the PUBLIC_ORIGIN host.
 	AllowedOrigins []string
 	// AnyOrigin skips the origin check. Dev only: the Vite proxy and LAN phones send foreign origins,
@@ -70,7 +67,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, fmt.Errorf("ws auth: %w", err))
 		return
 	}
-	name, err := h.cfg.Staff.DisplayName(r.Context(), claims.VenueID, claims.StaffID)
+	member, err := h.cfg.Staff.Authorize(r.Context(), claims)
 	if err != nil {
 		httpx.WriteError(w, r, fmt.Errorf("ws staff: %w", err))
 		return
@@ -91,7 +88,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
 
-	client := NewClient(claims.StaffID, claims.VenueID, name, BufferSize, func() {
+	client := NewClient(claims.StaffID, claims.VenueID, member.DisplayName, BufferSize, func() {
 		h.closeConn(conn, websocket.StatusInternalError, "send buffer overflow")
 		cancel()
 	})

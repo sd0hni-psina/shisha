@@ -1,0 +1,85 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp8);
+  padding: 0 var(--sp8) var(--sp10);
+}
+
+.why {
+  display: flex;
+  gap: var(--sp6);
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--sp7);
+  color: var(--tx);
+  font-size: var(--fs15);
+  line-height: var(--lh);
+}
+
+.whyIcon {
+  flex: none;
+  color: var(--ac);
+}
+
+.heading {
+  margin: 0;
+  color: var(--mu);
+  font-size: var(--fs13);
+  font-weight: 600;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp6);
+  margin: 0;
+  padding: var(--sp7);
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: var(--sp6);
+  align-items: flex-start;
+  font-size: var(--fs15);
+  line-height: var(--lh);
+}
+
+.number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sp10);
+  height: var(--sp10);
+  border-radius: var(--rp);
+  background: var(--surf2);
+  color: var(--ac);
+  font-family: var(--fm);
+  font-size: var(--fs13);
+  font-weight: 600;
+}
+
+.share {
+  display: flex;
+  gap: var(--sp4);
+  align-items: center;
+  margin-top: var(--sp3);
+  color: var(--mu);
+  font-size: var(--fs13);
+}
+
+.shareIcon {
+  display: grid;
+  place-items: center;
+  width: var(--ib);
+  height: var(--ib);
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+  color: var(--ac);
+}
+
+.done {
+  margin: 0;
+  color: var(--gr);
+  font-size: var(--fs15);
+}

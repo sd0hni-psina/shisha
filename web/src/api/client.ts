@@ -1,29 +1,44 @@
 import { ApiError, NetworkError, parseErrorBody } from './errors';
+import type { AccessToken } from './types';
 
 // The access token lives only in memory (tech.md §3): a reload drops it and the refresh cookie restores it.
 let accessToken: string | null = null;
+const tokenListeners = new Set<(token: string | null) => void>();
+const sessionEndListeners = new Set<() => void>();
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  for (const listener of tokenListeners) {
+    listener(token);
+  }
 }
 
 export function getAccessToken(): string | null {
   return accessToken;
 }
 
+/** Calls listener on every new token, so the session can schedule its next refresh. */
+export function onAccessToken(listener: (token: string | null) => void): () => void {
+  tokenListeners.add(listener);
+  return () => tokenListeners.delete(listener);
+}
+
+/** Calls listener when the server ends the session: the refresh cookie is dead or the member is blocked. */
+export function onSessionEnd(listener: () => void): () => void {
+  sessionEndListeners.add(listener);
+  return () => sessionEndListeners.delete(listener);
+}
+
 const BASE = '/api/v1';
 
 export type RequestInit = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal };
 
-/**
- * One request to the API. The body is parsed as unknown and handed to decode, so a response that
- * breaks the contract fails here instead of deep inside a screen. Errors come out as ApiError with a
- * code of the closed list, or NetworkError when the server was not reached.
- */
-export async function request<T>(path: string, init: RequestInit, decode: (u: unknown) => T): Promise<T> {
+type Answer = { status: number; ok: boolean; body: unknown };
+
+async function send(path: string, init: RequestInit, token: string | null): Promise<Answer> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (accessToken !== null) {
-    headers.Authorization = `Bearer ${accessToken}`;
+  if (token !== null) {
+    headers.Authorization = `Bearer ${token}`;
   }
   if (init.body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -52,13 +67,87 @@ export async function request<T>(path: string, init: RequestInit, decode: (u: un
       throw new NetworkError(`non-JSON response ${res.status}`);
     }
   }
+  return { status: res.status, ok: res.ok, body };
+}
 
-  if (!res.ok) {
-    const parsed = parseErrorBody(body);
-    if (parsed === null) {
-      throw new NetworkError(`unexpected error response ${res.status}`);
-    }
-    throw new ApiError(res.status, parsed.code, parsed.message, parsed.details);
+function apiError(answer: Answer): Error {
+  const parsed = parseErrorBody(answer.body);
+  if (parsed === null) {
+    return new NetworkError(`unexpected error response ${answer.status}`);
   }
-  return decode(body);
+  return new ApiError(answer.status, parsed.code, parsed.message, parsed.details);
+}
+
+/** Strict decoder of POST /auth/refresh (tech.md §11 v4). */
+export function decodeAccessToken(u: unknown): AccessToken {
+  if (typeof u !== 'object' || u === null || !('access_token' in u) || typeof u.access_token !== 'string' || u.access_token === '') {
+    throw new Error('response does not match the contract at access_token');
+  }
+  return { access_token: u.access_token };
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+/**
+ * Trades the hk_rt cookie for a new access token (tech.md §8 v4). Concurrent callers share one call:
+ * the server rotates the cookie, so a second parallel refresh with the old one would end the session.
+ * Resolves false when the server ends the session (401 or 403) and throws NetworkError when it is
+ * unreachable, which says nothing about the session.
+ */
+export function refreshAccessToken(): Promise<boolean> {
+  refreshing ??= runRefresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function runRefresh(): Promise<boolean> {
+  const answer = await send('/auth/refresh', { method: 'POST' }, null);
+  if (answer.ok) {
+    setAccessToken(decodeAccessToken(answer.body).access_token);
+    return true;
+  }
+  if (answer.status === 401 || answer.status === 403) {
+    setAccessToken(null);
+    return false;
+  }
+  throw apiError(answer);
+}
+
+function endSession(): void {
+  setAccessToken(null);
+  for (const listener of sessionEndListeners) {
+    listener();
+  }
+}
+
+/**
+ * One request to the API. The body is parsed as unknown and handed to decode, so a response that
+ * breaks the contract fails here instead of deep inside a screen. Errors come out as ApiError with a
+ * code of the closed list, or NetworkError when the server was not reached.
+ *
+ * A 401 on a request that carried a token gets one refresh and one retry, so an expired access token
+ * never reaches a screen (tech.md §8 v4). The /auth routes are exempt: they are the refresh itself.
+ */
+export async function request<T>(path: string, init: RequestInit, decode: (u: unknown) => T): Promise<T> {
+  const sent = accessToken;
+  let answer = await send(path, init, sent);
+
+  if (answer.status === 401 && sent !== null && !path.startsWith('/auth/')) {
+    // Another request may have renewed the token while this one was in flight.
+    const renewed = accessToken !== null && accessToken !== sent ? true : await refreshAccessToken();
+    if (!renewed) {
+      endSession();
+      throw apiError(answer);
+    }
+    answer = await send(path, init, accessToken);
+    if (answer.status === 401) {
+      endSession();
+    }
+  }
+
+  if (!answer.ok) {
+    throw apiError(answer);
+  }
+  return decode(answer.body);
 }

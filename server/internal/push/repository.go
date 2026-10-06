@@ -116,3 +116,46 @@ func (r *Repository) ExpireSubscription(ctx context.Context, q store.Querier, su
 	}
 	return nil
 }
+
+// UpsertSubscription binds the subscription with this endpoint to sessionID and refreshes its keys
+// (tech.md §8 v4). A browser keeps one endpoint per app, so a new login on the same device moves the
+// subscription instead of duplicating it, and a subscription expired by a 404 or 410 comes back to life.
+func (r *Repository) UpsertSubscription(ctx context.Context, q store.Querier, sessionID string, in domain.PushSubscriptionInput, now time.Time) (string, error) {
+	var id string
+	err := q.QueryRow(ctx, `
+		insert into push_subscriptions (session_id, endpoint, p256dh, auth, standalone, created_at)
+		values ($1, $2, $3, $4, $5, $6)
+		on conflict (endpoint) do update
+		   set session_id = excluded.session_id,
+		       p256dh = excluded.p256dh,
+		       auth = excluded.auth,
+		       standalone = excluded.standalone,
+		       expired_at = null
+		returning id`, sessionID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth, in.Standalone != nil && *in.Standalone, now).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("upsert subscription of session %s: %w", sessionID, err)
+	}
+	return id, nil
+}
+
+// ExpireOtherSubscriptions keeps one live subscription per session (tech.md §6).
+func (r *Repository) ExpireOtherSubscriptions(ctx context.Context, q store.Querier, sessionID, keepID string, now time.Time) error {
+	_, err := q.Exec(ctx, `
+		update push_subscriptions set expired_at = $3
+		where session_id = $1 and id <> $2 and expired_at is null`, sessionID, keepID, now)
+	if err != nil {
+		return fmt.Errorf("expire other subscriptions of session %s: %w", sessionID, err)
+	}
+	return nil
+}
+
+// ExpireSessionSubscription stops the subscription with this endpoint if sessionID owns it.
+func (r *Repository) ExpireSessionSubscription(ctx context.Context, q store.Querier, sessionID, endpoint string, now time.Time) error {
+	_, err := q.Exec(ctx, `
+		update push_subscriptions set expired_at = $3
+		where session_id = $1 and endpoint = $2 and expired_at is null`, sessionID, endpoint, now)
+	if err != nil {
+		return fmt.Errorf("expire subscription of session %s: %w", sessionID, err)
+	}
+	return nil
+}

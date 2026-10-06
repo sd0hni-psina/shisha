@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"shisha/server/internal/account"
 	"shisha/server/internal/auth"
 	"shisha/server/internal/config"
 	"shisha/server/internal/hookah"
@@ -101,7 +102,7 @@ func runServe(ctx context.Context, a app, args []string) error {
 // Every feature registers its routes here and nowhere else.
 func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	issuer := auth.NewIssuer([]byte(a.cfg.JWTSecret), a.cfg.AccessTTL)
-	guard := auth.Guard(issuer, time.Now)
+	cookies := auth.RefreshCookies{Domain: a.cfg.CookieDomain, Secure: a.cfg.SecureCookies(), TTL: a.cfg.RefreshTTL}
 
 	staffRepo := staff.NewRepository()
 	venueRepo := venue.NewRepository()
@@ -109,13 +110,29 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	hookahRepo := hookah.NewRepository()
 	pushRepo := push.NewRepository()
 
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo)
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, time.Now)
+	venueSvc := venue.NewService(pool, venueRepo, time.Now)
+	accountSvc := account.NewService(account.Config{
+		Pool:       pool,
+		Accounts:   account.NewRepository(),
+		StaffRepo:  staffRepo,
+		Staff:      staffSvc,
+		VenueRepo:  venueRepo,
+		Venues:     venueSvc,
+		Hasher:     auth.NewPasswordHasher(auth.DefaultPasswordIterations),
+		Issuer:     issuer,
+		RefreshTTL: a.cfg.RefreshTTL,
+		Clock:      time.Now,
+	})
 	hookahSvc := hookah.NewService(pool, hookahRepo, layoutRepo, venueRepo)
+	guard := auth.Guard(issuer, time.Now, staffSvc)
 	hub := realtime.NewHub(time.Now, a.logger)
 
 	registrars := []httpx.Registrar{
-		staff.NewHandler(staffSvc, guard),
-		push.NewHandler(a.cfg.VAPIDPublicKey),
+		account.NewHandler(accountSvc, cookies),
+		staff.NewHandler(staffSvc, guard, cookies),
+		venue.NewHandler(venueSvc, guard),
+		push.NewHandler(a.cfg.VAPIDPublicKey, push.NewService(pool, pushRepo, time.Now), guard),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,
 			Issuer:         issuer,

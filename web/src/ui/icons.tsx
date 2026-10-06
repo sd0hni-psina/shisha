@@ -30,9 +30,10 @@ export type IconName =
   | 'pinch'
   | 'save'
   | 'wifi'
-  | 'door';
+  | 'door'
+  | 'share';
 
-// Stroke paths on a 24×24 grid, copied from the "Дым" mockup.
+// Stroke paths on a 24×24 grid, copied from the "Дым" mockup; share (v4) mirrors the iOS share button.
 const PATHS: Readonly<Record<IconName, readonly string[]>> = {
   check: ['M5 12.5l4.5 4.5L19 7.5'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
@@ -81,6 +82,7 @@ const PATHS: Readonly<Record<IconName, readonly string[]>> = {
   save: ['M5 12.5l4.5 4.5L19 7.5'],
   wifi: ['M5 12.5a10 10 0 0 1 14 0', 'M8.5 16a5 5 0 0 1 7 0', 'M12 19.5h.01'],
   door: ['M6 3h12v18H6z', 'M14 12h.01'],
+  share: ['M12 3v12', 'M8 7l4-4 4 4', 'M6 11H5v10h14V11h-1'],
 };
 
 export const ICON_NAMES = Object.keys(PATHS) as readonly IconName[];

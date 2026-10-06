@@ -27,24 +27,41 @@ var secret = []byte("test-secret-test-secret-test-sec")
 type api struct {
 	router http.Handler
 	issuer *auth.Issuer
+	pool   *pgxpool.Pool
+	svc    *staff.Service
 	now    time.Time
 }
 
 func newAPI(pool *pgxpool.Pool) api {
 	now := time.Date(2026, 9, 23, 18, 0, 0, 0, time.UTC)
 	issuer := auth.NewIssuer(secret, 30*time.Minute)
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository())
-	h := staff.NewHandler(svc, auth.Guard(issuer, func() time.Time { return now }))
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, func() time.Time { return now })
+	h := staff.NewHandler(svc, auth.Guard(issuer, func() time.Time { return now }, svc), auth.RefreshCookies{Domain: "localhost", TTL: time.Hour})
 	return api{
 		router: httpx.NewRouter(httpx.RouterConfig{Logger: slog.New(slog.DiscardHandler), Pinger: pool, Registrars: []httpx.Registrar{h}}),
 		issuer: issuer,
+		pool:   pool,
+		svc:    svc,
 		now:    now,
 	}
 }
 
+// session opens a real session for the member, as a login would.
+func (a api) session(t *testing.T, staffID string) string {
+	t.Helper()
+	id, err := staff.NewRepository().UpsertSession(t.Context(), a.pool, staffID, "test-device", "test", "hash-"+staffID, a.now)
+	require.NoError(t, err)
+	return id
+}
+
 func (a api) token(t *testing.T, venueID, staffID string, issuedAt time.Time) string {
 	t.Helper()
-	tok, err := a.issuer.Issue(auth.Claims{StaffID: staffID, VenueID: venueID, Role: domain.RoleMaster, SessionID: "00000000-0000-4000-8000-000000000001"}, issuedAt)
+	return a.tokenFor(t, venueID, staffID, a.session(t, staffID), issuedAt)
+}
+
+func (a api) tokenFor(t *testing.T, venueID, staffID, sessionID string, issuedAt time.Time) string {
+	t.Helper()
+	tok, err := a.issuer.Issue(auth.Claims{StaffID: staffID, VenueID: venueID, Role: domain.RoleMaster, SessionID: sessionID}, issuedAt)
 	require.NoError(t, err)
 	return tok
 }
@@ -109,7 +126,7 @@ func TestGetMeErrors(t *testing.T) {
 		{"no token is unauthorized", "", http.StatusUnauthorized, "unauthorized"},
 		{"a malformed token is unauthorized", "Bearer nope", http.StatusUnauthorized, "unauthorized"},
 		{"an expired token is unauthorized", "Bearer " + a.token(t, res.VenueID, res.Staff["Ерлан"], a.now.Add(-time.Hour)), http.StatusUnauthorized, "unauthorized"},
-		{"a token of a deleted member is unauthorized", "Bearer " + a.token(t, res.VenueID, "00000000-0000-4000-8000-0000000000aa", a.now), http.StatusUnauthorized, "unauthorized"},
+		{"a token of a deleted member is unauthorized", "Bearer " + a.tokenFor(t, res.VenueID, "00000000-0000-4000-8000-0000000000aa", "00000000-0000-4000-8000-000000000001", a.now), http.StatusUnauthorized, "unauthorized"},
 		{"a token with a member of another venue is unauthorized", "Bearer " + a.token(t, "00000000-0000-4000-8000-0000000000bb", res.Staff["Ерлан"], a.now), http.StatusUnauthorized, "unauthorized"},
 		{"a blocked master is forbidden", "Bearer " + a.token(t, res.VenueID, res.Staff["Тимур"], a.now), http.StatusForbidden, "forbidden"},
 	}
@@ -124,13 +141,64 @@ func TestGetMeErrors(t *testing.T) {
 	}
 }
 
-func TestDisplayNameFeedsStaffOnline(t *testing.T) {
+// tech.md §8 v4: every guarded request checks the member and the session in the database.
+func TestAuthorize(t *testing.T) {
+	ctx := t.Context()
 	pool, res := seeded(t)
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository())
-	name, err := svc.DisplayName(t.Context(), res.VenueID, res.Staff["Айгерим"])
+	a := newAPI(pool)
+	erlan := a.session(t, res.Staff["Ерлан"])
+	timur := a.session(t, res.Staff["Тимур"])
+	revoked := a.session(t, res.Staff["Айгерим"])
+	_, err := pool.Exec(ctx, `update staff_sessions set revoked_at = now() where id = $1`, revoked)
 	require.NoError(t, err)
-	require.Equal(t, "Айгерим", name)
+	_, err = pool.Exec(ctx, `update staff set blocked_at = now() where id = $1`, res.Staff["Тимур"])
+	require.NoError(t, err)
 
-	_, err = svc.DisplayName(t.Context(), res.VenueID, "00000000-0000-4000-8000-0000000000aa")
-	require.ErrorIs(t, err, domain.ErrUnauthorized)
+	member, err := a.svc.Authorize(ctx, auth.Claims{StaffID: res.Staff["Ерлан"], VenueID: res.VenueID, Role: domain.RoleMaster, SessionID: erlan})
+	require.NoError(t, err)
+	require.Equal(t, "Ерлан", member.DisplayName)
+
+	cases := []struct {
+		name    string
+		claims  auth.Claims
+		wantErr error
+	}{
+		{"a revoked session is unauthorized", auth.Claims{StaffID: res.Staff["Айгерим"], VenueID: res.VenueID, SessionID: revoked}, domain.ErrUnauthorized},
+		{"a session of another member is unauthorized", auth.Claims{StaffID: res.Staff["Ерлан"], VenueID: res.VenueID, SessionID: timur}, domain.ErrUnauthorized},
+		{"a member of another venue is unauthorized", auth.Claims{StaffID: res.Staff["Ерлан"], VenueID: "00000000-0000-4000-8000-0000000000bb", SessionID: erlan}, domain.ErrUnauthorized},
+		{"a malformed session id is unauthorized", auth.Claims{StaffID: res.Staff["Ерлан"], VenueID: res.VenueID, SessionID: "devtoken"}, domain.ErrUnauthorized},
+		{"a blocked master is forbidden", auth.Claims{StaffID: res.Staff["Тимур"], VenueID: res.VenueID, SessionID: timur}, domain.ErrForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := a.svc.Authorize(ctx, tc.claims)
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestGuardTakesTheRoleFromTheDatabase(t *testing.T) {
+	pool, res := seeded(t)
+	a := newAPI(pool)
+	// The token says master; the owner promoted Ерлан meanwhile.
+	tok := a.token(t, res.VenueID, res.Staff["Ерлан"], a.now)
+	_, err := pool.Exec(t.Context(), `update staff set role = 'admin' where id = $1`, res.Staff["Ерлан"])
+	require.NoError(t, err)
+
+	rec := a.get(t, "Bearer "+tok)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var me domain.Me
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+	require.Equal(t, domain.RoleAdmin, me.Staff.Role)
+}
+
+func TestLogoutEndsAccessBeforeTheTokenExpires(t *testing.T) {
+	pool, res := seeded(t)
+	a := newAPI(pool)
+	tok := a.token(t, res.VenueID, res.Staff["Ерлан"], a.now)
+	require.Equal(t, http.StatusOK, a.get(t, "Bearer "+tok).Code)
+
+	require.NoError(t, staff.NewRepository().RevokeByRefreshHash(t.Context(), pool, "hash-"+res.Staff["Ерлан"], a.now))
+	rec := a.get(t, "Bearer "+tok)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
