@@ -1,0 +1,383 @@
+{
+  "envelopes": [
+    {
+      "name": "client subscribes to a hall",
+      "direction": "client_to_server",
+      "envelope": { "v": 1, "type": "subscribe", "data": { "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13" } }
+    },
+    {
+      "name": "client pings",
+      "direction": "client_to_server",
+      "envelope": { "v": 1, "type": "ping", "data": {} }
+    },
+    {
+      "name": "client sends a test echo",
+      "direction": "client_to_server",
+      "envelope": { "v": 1, "type": "echo", "data": { "payload": { "text": "ping", "at": 1790000000000 } } }
+    },
+    {
+      "name": "snapshot of a hall with a live hookah",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "state.snapshot",
+        "seq": 41,
+        "ts": "2026-09-23T18:38:00.120Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "server_time": "2026-09-23T18:38:00.120Z",
+          "hall": {
+            "id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+            "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+            "name": "Зал у окна",
+            "field_w": 160,
+            "field_h": 100,
+            "sort_order": 0
+          },
+          "plan": {
+            "version": 1,
+            "steps": [
+              { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+              { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+              { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+              { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+              { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+            ],
+            "warn_before_sec": 60,
+            "grace_sec": 120,
+            "missed_after_sec": 600,
+            "push_repeat_sec": 120,
+            "push_max_attempts": 3
+          },
+          "objects": [
+            { "id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4", "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13", "kind": "table", "label": "7", "shape": "rect", "x": 40, "y": 42, "w": 10, "h": 6, "rotation": 0, "seats": 4 },
+            { "id": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f", "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13", "kind": "bar_seat", "label": "Б1", "shape": "rect", "x": 6, "y": 6, "w": 16, "h": 8, "rotation": 0, "seats": 1 },
+            { "id": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13", "kind": "partition", "label": "", "shape": "rect", "x": 98, "y": 34, "w": 2, "h": 60, "rotation": 0, "seats": 0 }
+          ],
+          "hookahs": [
+            {
+              "id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+              "object_id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4",
+              "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+              "state": "active",
+              "started_at": "2026-09-23T18:00:00Z",
+              "expires_at": "2026-09-23T19:20:00Z",
+              "finished_at": null,
+              "started_by": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815",
+              "started_by_name": "Ерлан",
+              "status": "green",
+              "events": [
+                {
+                  "id": "7d1f2c3e-4b5a-4c6d-8e7f-901a2b3c4d5e",
+                  "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+                  "seq": 1,
+                  "kind": "check",
+                  "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо",
+                  "due_at": "2026-09-23T18:05:00Z",
+                  "state": "confirmed",
+                  "claimed_by": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815",
+                  "claimed_by_name": "Ерлан",
+                  "claimed_at": "2026-09-23T18:05:20Z",
+                  "confirmed_by": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815",
+                  "confirmed_by_name": "Ерлан",
+                  "confirmed_at": "2026-09-23T18:06:10Z",
+                  "confirmed_early": false
+                },
+                {
+                  "id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+                  "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+                  "seq": 4,
+                  "kind": "shake",
+                  "title": "Стряхните угли",
+                  "due_at": "2026-09-23T18:45:00Z",
+                  "state": "pending",
+                  "claimed_by": null,
+                  "claimed_by_name": null,
+                  "claimed_at": null,
+                  "confirmed_by": null,
+                  "confirmed_by_name": null,
+                  "confirmed_at": null,
+                  "confirmed_early": false
+                }
+              ]
+            }
+          ],
+          "staff_online": [{ "id": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815", "display_name": "Ерлан" }]
+        }
+      }
+    },
+    {
+      "name": "a hookah starts",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "hookah.started",
+        "seq": 42,
+        "ts": "2026-09-23T18:40:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "hookah": {
+            "id": "4b3c2d1e-0f9a-4b8c-9d7e-6f5a4b3c2d1e",
+            "object_id": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+            "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+            "state": "active",
+            "started_at": "2026-09-23T18:40:00Z",
+            "expires_at": "2026-09-23T20:00:00Z",
+            "finished_at": null,
+            "started_by": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+            "started_by_name": "Тимур",
+            "status": "green",
+            "events": []
+          },
+          "events": [
+            {
+              "id": "9f3b4e5a-6d7c-4e8f-a09b-123c4d5e6f7a",
+              "hookah_id": "4b3c2d1e-0f9a-4b8c-9d7e-6f5a4b3c2d1e",
+              "seq": 1,
+              "kind": "check",
+              "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо",
+              "due_at": "2026-09-23T18:45:00Z",
+              "state": "pending",
+              "claimed_by": null,
+              "claimed_by_name": null,
+              "claimed_at": null,
+              "confirmed_by": null,
+              "confirmed_by_name": null,
+              "confirmed_at": null,
+              "confirmed_early": false
+            }
+          ],
+          "status": "green"
+        }
+      }
+    },
+    {
+      "name": "a hookah moves to another object",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "hookah.transferred",
+        "seq": 43,
+        "ts": "2026-09-23T18:41:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "from_object_id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4",
+          "to_object_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e",
+          "moved_by": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815",
+          "status": "green"
+        }
+      }
+    },
+    {
+      "name": "a hookah runs out",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "hookah.expired",
+        "seq": 44,
+        "ts": "2026-09-23T19:20:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": { "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d", "object_id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4", "status": "red" }
+      }
+    },
+    {
+      "name": "a master finishes a hookah",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "hookah.finished",
+        "seq": 45,
+        "ts": "2026-09-23T19:25:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "object_id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4",
+          "reason": "guest_left",
+          "finished_by": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815"
+        }
+      }
+    },
+    {
+      "name": "a task becomes due",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "service.due",
+        "seq": 46,
+        "ts": "2026-09-23T18:45:00.300Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "event": {
+            "id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+            "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+            "seq": 4,
+            "kind": "shake",
+            "title": "Стряхните угли",
+            "due_at": "2026-09-23T18:45:00Z",
+            "state": "due",
+            "claimed_by": null,
+            "claimed_by_name": null,
+            "claimed_at": null,
+            "confirmed_by": null,
+            "confirmed_by_name": null,
+            "confirmed_at": null,
+            "confirmed_early": false
+          },
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "object_id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4",
+          "object_label": "7",
+          "status": "yellow"
+        }
+      }
+    },
+    {
+      "name": "a master takes the task",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "service.claimed",
+        "seq": 47,
+        "ts": "2026-09-23T18:45:20Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "event_id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "claimed_by": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+          "claimed_by_name": "Тимур",
+          "claimed_at": "2026-09-23T18:45:20Z"
+        }
+      }
+    },
+    {
+      "name": "a master confirms the task",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "service.confirmed",
+        "seq": 48,
+        "ts": "2026-09-23T18:46:30Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "event_id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "confirmed_by": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+          "confirmed_by_name": "Тимур",
+          "confirmed_at": "2026-09-23T18:46:30Z",
+          "confirmed_early": false,
+          "status": "green"
+        }
+      }
+    },
+    {
+      "name": "a task is missed",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "service.missed",
+        "seq": 49,
+        "ts": "2026-09-23T18:55:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "event_id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "object_id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4",
+          "status": "red"
+        }
+      }
+    },
+    {
+      "name": "the venue plan changes",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "plan.updated",
+        "seq": 50,
+        "ts": "2026-09-23T19:00:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "plan": {
+            "version": 1,
+            "steps": [
+              { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+              { "kind": "shake", "title": "Стряхните угли", "offset_sec": 720, "repeat_every_sec": 720 },
+              { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+            ],
+            "warn_before_sec": 60,
+            "grace_sec": 120,
+            "missed_after_sec": 600,
+            "push_repeat_sec": 120,
+            "push_max_attempts": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "the layout changes",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "layout.updated",
+        "seq": 51,
+        "ts": "2026-09-23T19:01:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+          "objects": [
+            { "id": "0f4b9c2d-1e3a-4b5c-8d6e-7f8091a2b3c4", "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13", "kind": "table", "label": "7", "shape": "rect", "x": 42, "y": 42, "w": 10, "h": 6, "rotation": 30, "seats": 4 }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pong before any subscription",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "pong",
+        "seq": 0,
+        "ts": "2026-09-23T18:38:00.050Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": null,
+        "data": { "server_time": "2026-09-23T18:38:00.050Z" }
+      }
+    },
+    {
+      "name": "an error reply",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "error",
+        "seq": 51,
+        "ts": "2026-09-23T19:02:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": { "code": "not_found", "message": "Объект не найден" }
+      }
+    },
+    {
+      "name": "an echo broadcast",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "echo",
+        "seq": 52,
+        "ts": "2026-09-23T19:03:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": { "payload": { "text": "ping", "at": 1790000000000 }, "from_staff_id": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815" }
+      }
+    }
+  ]
+}
