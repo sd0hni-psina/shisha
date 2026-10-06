@@ -31,10 +31,14 @@ func (hallsSnap) HallState(_ context.Context, venueID, hallID string, now time.T
 	return domain.HallState{ServerTime: now, Hall: domain.Hall{ID: hallID, VenueID: venueID}}, nil
 }
 
-type namesDir struct{}
+// namesDir admits every member under the name "name-<id>", except the ids listed with an error.
+type namesDir map[string]error
 
-func (namesDir) DisplayName(_ context.Context, _, staffID string) (string, error) {
-	return "name-" + staffID, nil
+func (d namesDir) Authorize(_ context.Context, c auth.Claims) (domain.Staff, error) {
+	if err := d[c.StaffID]; err != nil {
+		return domain.Staff{}, err
+	}
+	return domain.Staff{ID: c.StaffID, VenueID: c.VenueID, DisplayName: "name-" + c.StaffID, Role: c.Role}, nil
 }
 
 type wsServer struct {
@@ -51,7 +55,7 @@ func startServer(t *testing.T, pingTimeout time.Duration) wsServer {
 		Hub:         realtime.NewHub(clock, logger),
 		Issuer:      issuer,
 		Snapshotter: hallsSnap{},
-		Staff:       namesDir{},
+		Staff:       namesDir{"blocked": domain.ErrForbidden, "revoked": domain.ErrUnauthorized},
 		Clock:       clock,
 		Logger:      logger,
 		AnyOrigin:   true,
@@ -126,6 +130,34 @@ func TestUpgradeWithoutAValidTokenIsUnauthorized(t *testing.T) {
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 		require.NoError(t, resp.Body.Close())
 		require.Equal(t, "unauthorized", body.Error.Code)
+	}
+}
+
+// tech.md §8 v4: the handshake runs the same member and session check as the HTTP guard.
+func TestUpgradeChecksTheMemberAndTheSession(t *testing.T) {
+	s := startServer(t, time.Minute)
+	cases := []struct {
+		staffID    string
+		wantStatus int
+		wantCode   string
+	}{
+		{"blocked", http.StatusForbidden, "forbidden"},
+		{"revoked", http.StatusUnauthorized, "unauthorized"},
+	}
+	for _, tc := range cases {
+		t.Run("a "+tc.staffID+" member is refused", func(t *testing.T) {
+			token, err := s.issuer.Issue(auth.Claims{StaffID: tc.staffID, VenueID: venue, Role: domain.RoleMaster, SessionID: "sess"}, time.Now())
+			require.NoError(t, err)
+			conn, resp, err := websocket.Dial(t.Context(), s.url+"?access_token="+token, nil)
+			require.Error(t, err)
+			require.Nil(t, conn)
+			require.NotNil(t, resp)
+			require.Equal(t, tc.wantStatus, resp.StatusCode)
+			var body httpx.ErrorBody
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, tc.wantCode, body.Error.Code)
+		})
 	}
 }
 

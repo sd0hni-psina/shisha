@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"shisha/server/internal/auth"
 	"shisha/server/internal/domain"
 	"shisha/server/internal/layout"
 	"shisha/server/internal/store"
@@ -52,13 +53,21 @@ func (s *Service) Me(ctx context.Context, venueID, staffID string) (domain.Me, e
 	return me, nil
 }
 
-// DisplayName is the name shown in staff_online; the WS handler checks the member with it.
-func (s *Service) DisplayName(ctx context.Context, venueID, staffID string) (string, error) {
-	member, err := s.member(ctx, s.pool, venueID, staffID)
-	if err != nil {
-		return "", fmt.Errorf("display name: %w", err)
+// Authorize confirms that verified claims still stand (tech.md §8 v4): the member exists in the venue of
+// the token and holds the session, which is not revoked. A dead session is unauthorized, a blocked
+// member forbidden. The guard and the WS handshake call it on every request.
+func (s *Service) Authorize(ctx context.Context, c auth.Claims) (domain.Staff, error) {
+	member, err := s.staff.GetBySession(ctx, s.pool, c.VenueID, c.StaffID, c.SessionID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Staff{}, fmt.Errorf("authorize %s: session %s is gone: %w", c.StaffID, c.SessionID, domain.ErrUnauthorized)
 	}
-	return member.DisplayName, nil
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("authorize %s: %w", c.StaffID, err)
+	}
+	if member.Blocked {
+		return domain.Staff{}, fmt.Errorf("authorize %s: blocked: %w", c.StaffID, domain.ErrForbidden)
+	}
+	return member, nil
 }
 
 func (s *Service) member(ctx context.Context, q store.Querier, venueID, staffID string) (domain.Staff, error) {

@@ -1,8 +1,11 @@
 package auth_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -113,7 +116,21 @@ func TestIssueRefusesIncompleteClaims(t *testing.T) {
 	require.Error(t, err)
 }
 
-func guarded(t *testing.T) (http.Handler, *auth.Claims) {
+// members is the database side of the guard: a fixed answer per staff id.
+type members map[string]struct {
+	staff domain.Staff
+	err   error
+}
+
+func (m members) Authorize(_ context.Context, c auth.Claims) (domain.Staff, error) {
+	got, ok := m[c.StaffID]
+	if !ok {
+		return domain.Staff{}, domain.ErrUnauthorized
+	}
+	return got.staff, got.err
+}
+
+func guarded(t *testing.T, m members) (http.Handler, *auth.Claims) {
 	t.Helper()
 	var seen auth.Claims
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,28 +140,47 @@ func guarded(t *testing.T) (http.Handler, *auth.Claims) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	i := auth.NewIssuer(secret, 30*time.Minute)
-	return auth.Guard(i, func() time.Time { return t0.Add(time.Minute) })(next), &seen
+	return auth.Guard(i, func() time.Time { return t0.Add(time.Minute) }, m)(next), &seen
 }
 
 func TestGuard(t *testing.T) {
-	token, err := auth.NewIssuer(secret, 30*time.Minute).Issue(claims, t0)
-	require.NoError(t, err)
+	issue := func(staffID string) string {
+		c := claims
+		c.StaffID = staffID
+		token, err := auth.NewIssuer(secret, 30*time.Minute).Issue(c, t0)
+		require.NoError(t, err)
+		return token
+	}
+	m := members{
+		"staff-1":  {staff: domain.Staff{ID: "staff-1", Role: domain.RoleMaster}},
+		"promoted": {staff: domain.Staff{ID: "promoted", Role: domain.RoleAdmin}},
+		"blocked":  {err: fmt.Errorf("staff blocked: %w", domain.ErrForbidden)},
+		"revoked":  {err: fmt.Errorf("session revoked: %w", domain.ErrUnauthorized)},
+		"broken":   {err: errors.New("connection reset")},
+	}
 
 	cases := []struct {
 		name       string
 		header     string
 		wantStatus int
+		wantCode   string
+		wantRole   domain.Role
 	}{
-		{"a valid bearer token passes and exposes the claims", "Bearer " + token, http.StatusNoContent},
-		{"the scheme is case-insensitive", "bearer " + token, http.StatusNoContent},
-		{"a missing header is unauthorized", "", http.StatusUnauthorized},
-		{"another scheme is unauthorized", "Basic " + token, http.StatusUnauthorized},
-		{"an empty bearer is unauthorized", "Bearer ", http.StatusUnauthorized},
-		{"an invalid token is unauthorized", "Bearer nope", http.StatusUnauthorized},
+		{"a valid bearer token passes and exposes the claims", "Bearer " + issue("staff-1"), http.StatusNoContent, "", domain.RoleMaster},
+		{"the scheme is case-insensitive", "bearer " + issue("staff-1"), http.StatusNoContent, "", domain.RoleMaster},
+		{"the role comes from the database, not from the token", "Bearer " + issue("promoted"), http.StatusNoContent, "", domain.RoleAdmin},
+		{"a missing header is unauthorized", "", http.StatusUnauthorized, "unauthorized", ""},
+		{"another scheme is unauthorized", "Basic " + issue("staff-1"), http.StatusUnauthorized, "unauthorized", ""},
+		{"an empty bearer is unauthorized", "Bearer ", http.StatusUnauthorized, "unauthorized", ""},
+		{"an invalid token is unauthorized", "Bearer nope", http.StatusUnauthorized, "unauthorized", ""},
+		{"a blocked member is forbidden", "Bearer " + issue("blocked"), http.StatusForbidden, "forbidden", ""},
+		{"a revoked session is unauthorized", "Bearer " + issue("revoked"), http.StatusUnauthorized, "unauthorized", ""},
+		{"an unknown member is unauthorized", "Bearer " + issue("ghost"), http.StatusUnauthorized, "unauthorized", ""},
+		{"a database failure is internal, not a pass", "Bearer " + issue("broken"), http.StatusInternalServerError, "internal", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h, seen := guarded(t)
+			h, seen := guarded(t, m)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/me", nil)
 			if tc.header != "" {
 				req.Header.Set("Authorization", tc.header)
@@ -154,7 +190,9 @@ func TestGuard(t *testing.T) {
 
 			require.Equal(t, tc.wantStatus, rec.Code)
 			if tc.wantStatus == http.StatusNoContent {
-				require.Equal(t, claims, *seen)
+				require.Equal(t, tc.wantRole, seen.Role)
+				require.Equal(t, claims.VenueID, seen.VenueID)
+				require.Equal(t, claims.SessionID, seen.SessionID)
 				return
 			}
 			var body struct {
@@ -163,7 +201,7 @@ func TestGuard(t *testing.T) {
 				} `json:"error"`
 			}
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-			require.Equal(t, "unauthorized", body.Error.Code)
+			require.Equal(t, tc.wantCode, body.Error.Code)
 		})
 	}
 }
