@@ -73,6 +73,10 @@
   --ring-w: 12px;
   --label-min: 12px;
   --target: 44px;
+  /* Layout editor, tech.md §12 v5 */
+  --rail: 58px;
+  --tool: 50px;
+  --insp: 224px;
 }
 
 /* Status colors differ per theme on purpose: dark-theme yellow and green do not read on a light

@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CORNERS,
   LABEL_MIN_PX,
   MAX_ZOOM,
+  alignmentGuides,
+  angleBubbleCenter,
+  angleTowards,
   clampObjectToField,
   clampViewport,
+  cornerPoint,
   fitViewport,
   labelFontSize,
   objectLayout,
   panByPx,
   pipPoints,
+  resizeFromCorner,
   resizeViewport,
   screenToField,
   snapToGrid,
@@ -306,5 +312,84 @@ describe('objectLayout', () => {
     const layout = objectLayout(table, 4, false);
     expect(layout.barLine).toBeNull();
     expect(layout.stools).toHaveLength(0);
+  });
+});
+
+// tech.md §12 v5: handles keep the opposite corner, sizes stay whole and inside the limits.
+describe('resizeFromCorner', () => {
+  const limits = { min: 1, max: 60 };
+  const box = { x: 40, y: 42, w: 10, h: 6 };
+
+  it('grows from the south-east corner and keeps the north-west one', () => {
+    expect(resizeFromCorner(box, 0, 'se', 4, 2, limits, FIELD_W, FIELD_H)).toEqual({ x: 40, y: 42, w: 14, h: 8 });
+  });
+
+  it('grows from the north-west corner and keeps the south-east one', () => {
+    expect(resizeFromCorner(box, 0, 'nw', -4, -2, limits, FIELD_W, FIELD_H)).toEqual({ x: 36, y: 40, w: 14, h: 8 });
+  });
+
+  it('works in the object axes when it is turned by 90°', () => {
+    // Turned by 90°, the box's width runs down the screen: dragging the south-east corner down grows w.
+    const got = resizeFromCorner(box, 90, 'se', 0, 4, limits, FIELD_W, FIELD_H);
+    expect(got.w).toBe(14);
+    expect(got.h).toBe(6);
+    // The north-west corner of the turned box stays put on screen.
+    const before = { x: box.x + box.w / 2 + 3, y: box.y + box.h / 2 - 5 };
+    const after = { x: got.x + got.w / 2 + 3, y: got.y + got.h / 2 - 7 };
+    expect(after).toEqual(before);
+  });
+
+  it('stops at the size limits', () => {
+    expect(resizeFromCorner(box, 0, 'se', -40, -40, limits, FIELD_W, FIELD_H)).toEqual({ x: 40, y: 42, w: 1, h: 1 });
+    expect(resizeFromCorner(box, 0, 'se', 200, 200, limits, FIELD_W, FIELD_H)).toMatchObject({ w: 60, h: 58 });
+  });
+
+  it('stops growing at the edge of the field and keeps the held corner', () => {
+    expect(resizeFromCorner({ x: 150, y: 0, w: 8, h: 6 }, 0, 'ne', 6, -4, limits, FIELD_W, FIELD_H)).toEqual({ x: 150, y: 0, w: 10, h: 6 });
+  });
+
+  it('places corners on the unrotated box', () => {
+    expect(CORNERS.map((c) => cornerPoint(box, c))).toEqual([
+      { x: 40, y: 42 },
+      { x: 50, y: 42 },
+      { x: 50, y: 48 },
+      { x: 40, y: 48 },
+    ]);
+  });
+});
+
+describe('angleTowards', () => {
+  const c = { x: 10, y: 10 };
+  it.each([
+    [{ x: 10, y: 0 }, 0],
+    [{ x: 20, y: 10 }, 90],
+    [{ x: 10, y: 20 }, 180],
+    [{ x: 0, y: 10 }, 270],
+  ])('points the handle at %o: %d°', (p, deg) => {
+    expect(angleTowards(c, p)).toBeCloseTo(deg, 9);
+  });
+
+  it('puts the angle bubble past the handle in the turn direction', () => {
+    const b = angleBubbleCenter({ x: 0, y: 0, w: 10, h: 6 }, 90, 1);
+    expect(b.x).toBeCloseTo(5 + 3 + 46, 9);
+    expect(b.y).toBeCloseTo(3, 9);
+  });
+});
+
+describe('alignmentGuides', () => {
+  it('draws a line where top edges match, across both boxes', () => {
+    expect(alignmentGuides({ x: 10, y: 20, w: 8, h: 6 }, [{ x: 40, y: 20, w: 10, h: 10 }])).toEqual([{ x1: 10, y1: 20, x2: 50, y2: 20 }]);
+  });
+
+  it('matches centers and merges spans of several neighbours', () => {
+    const guides = alignmentGuides({ x: 10, y: 10, w: 10, h: 10 }, [
+      { x: 13, y: 40, w: 4, h: 4 },
+      { x: 12, y: 60, w: 6, h: 2 },
+    ]);
+    expect(guides).toEqual([{ x1: 15, y1: 10, x2: 15, y2: 62 }]);
+  });
+
+  it('draws nothing when nothing lines up', () => {
+    expect(alignmentGuides({ x: 10, y: 10, w: 8, h: 6 }, [{ x: 31, y: 33, w: 9, h: 9 }])).toEqual([]);
   });
 });

@@ -119,8 +119,11 @@ type (
 	PlanUpdatedData struct {
 		Plan domain.Plan `json:"plan"`
 	}
+	// LayoutUpdatedData carries every live object of the hall after the change and the hall itself
+	// (tech.md §9 v5): the client replaces its list, so removals and a new field size arrive too.
 	LayoutUpdatedData struct {
 		HallID  string              `json:"hall_id"`
+		Hall    domain.Hall         `json:"hall"`
 		Objects []domain.HallObject `json:"objects"`
 	}
 	PongData struct {

@@ -64,6 +64,15 @@ describe('parseEnvelope rejects', () => {
     ['an error without code', { ...pong, type: 'error', data: { message: 'x' } }],
     ['a snapshot without objects', { ...pong, type: 'state.snapshot', data: { server_time: 'x', hall: { id: 'h', name: 'n' }, plan: {}, hookahs: [], staff_online: [] } }],
     ['data that is not an object', { ...pong, type: 'hookah.expired', data: 'x' }],
+    ['a layout without its hall', { ...pong, type: 'layout.updated', data: { hall_id: 'h', objects: [] } }],
+    [
+      'a layout with a broken object',
+      {
+        ...pong,
+        type: 'layout.updated',
+        data: { hall_id: 'h', hall: { id: 'h', venue_id: 'v', name: 'n', field_w: 160, field_h: 100, sort_order: 0 }, objects: [{ id: 'o' }] },
+      },
+    ],
   ])('%s', (_name, raw) => {
     expect(parseEnvelope(raw)).toBeNull();
   });

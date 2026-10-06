@@ -1,3 +1,16 @@
+// Russian plural forms: one (1, 21), few (2-4, 22-24), many (0, 5-20, 25).
+function plural(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) {
+    return one;
+  }
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return few;
+  }
+  return many;
+}
+
 // Every user-facing string lives here (tech.md §15). Each section has one owner feature:
 // edit only your section, so parallel work on different features never collides.
 export const ru = {
@@ -45,6 +58,8 @@ export const ru = {
     partition: 'Перегородка',
     // Prefix of an overdue countdown, as in the mockup: "+02:10".
     overdueSign: '+',
+    // Angle bubble of the rotation handle in the layout editor.
+    degrees: (n: number) => `${n}°`,
   },
   // Dev-only /kitchen-sink: section names and demo data from the "Дым" mockup.
   kitchenSink: {
@@ -114,6 +129,15 @@ export const ru = {
       emptyMessage: 'Все кальяны в порядке. Новые задачи появятся здесь.',
       emptyAction: 'Открыть зал',
       erlan: 'Ерлан',
+      toolSelect: 'Выбор',
+      toolTable: 'Стол',
+      toolBar: 'Бар',
+      toolWall: 'Стена',
+      toolCopy: 'Дубль',
+      toolDelete: 'Удалить',
+      shapeCircle: 'Круг',
+      shapeSquare: 'Квадрат',
+      shapeRect: 'Прямоуг.',
     },
   },
   // Entry route and the guards around the screens that need an installed app and a session.
@@ -194,6 +218,8 @@ export const ru = {
   },
   profile: {
     title: 'Профиль',
+    back: 'Назад',
+    layout: 'Планировка',
     name: 'Имя',
     role: 'Роль',
     roles: { owner: 'Владелец', admin: 'Администратор', master: 'Мастер' },
@@ -243,6 +269,79 @@ export const ru = {
     lastEcho: 'Эхо вернулось',
     noEcho: 'Эха ещё не было',
     unknown: '—',
+  },
+  // /hall/:hallId of slice 2: the map only (tech.md §12 v5).
+  hall: {
+    layout: 'Планировка',
+    profile: 'Профиль',
+    notFound: {
+      title: 'Зал не найден',
+      message: 'Зал удалили или ссылка устарела.',
+      action: 'На главный экран',
+    },
+  },
+  // /settings/layout (tech.md §12 v5).
+  layout: {
+    title: 'Планировка',
+    subtitle: (hall: string, w: number, h: number) => `${hall} · ${w}×${h}`,
+    edits: (n: number) => `${n} ${plural(n, 'правка', 'правки', 'правок')}`,
+    back: 'Назад',
+    undo: 'Отменить',
+    redo: 'Повторить',
+    halls: 'Залы',
+    save: 'Сохранить',
+    saved: 'Планировка сохранена',
+    tools: { select: 'Выбор', table: 'Стол', bar: 'Бар', wall: 'Стена', copy: 'Дубль', delete: 'Удалить' },
+    toolsLabel: 'Инструменты',
+    pinchHint: 'Двумя пальцами: масштаб и сдвиг',
+    // The zoom chip and badge: "×1,8", with a decimal comma.
+    zoom: (factor: number) => `×${factor.toFixed(1).replace('.', ',')}`,
+    overlap: (a: string, b: string, more: number) => `${a} и ${b} пересекаются${more > 0 ? `, ещё ${more}` : ''}`,
+    labelsInvalid: 'Исправьте номера, отмеченные в инспекторе',
+    inspector: {
+      label: 'Инспектор',
+      pick: 'Выберите объект на карте',
+      table: (label: string) => `Стол ${label}`,
+      bar: (label: string) => `Барное место ${label}`,
+      partition: 'Перегородка',
+      seatsCount: (n: number) => `${n} ${plural(n, 'место', 'места', 'мест')}`,
+      number: 'Номер',
+      shape: 'Форма',
+      shapes: { circle: 'Круг', square: 'Квадрат', rect: 'Прямоуг.' },
+      width: 'Ширина',
+      height: 'Высота',
+      rotation: 'Поворот',
+      seats: 'Места',
+      issues: { required: 'Введите номер', length: 'Номер до 8 символов', taken: 'Такой номер уже есть в зале' },
+    },
+    rotate: { title: 'Поверните телефон', message: 'Редактор планировки работает в альбомной ориентации.' },
+    forbidden: { title: 'Нет доступа', message: 'Планировку меняют владелец и администратор.', action: 'Вернуться' },
+    noHalls: { title: 'Залов пока нет', message: 'Создайте первый зал, чтобы расставить столы.', action: 'Создать зал' },
+    leave: { title: 'Выйти без сохранения?', message: 'Несохранённые правки пропадут.', confirm: 'Выйти' },
+    switchHall: { title: 'Перейти в другой зал?', message: 'Несохранённые правки этого зала пропадут.', confirm: 'Перейти' },
+    sheet: {
+      title: 'Залы',
+      current: 'Открыт',
+      size: (w: number, h: number) => `${w}×${h}`,
+      create: 'Новый зал',
+      edit: 'Настроить зал',
+      name: 'Название',
+      width: 'Ширина поля',
+      height: 'Высота поля',
+      createAction: 'Создать',
+      saveAction: 'Сохранить',
+      toList: 'К списку залов',
+      delete: 'Удалить зал',
+      deleteTitle: 'Удалить зал?',
+      deleteMessage: (name: string) => `Зал «${name}» пропадёт вместе со столами и историей кальянов.`,
+      deleteConfirm: 'Удалить',
+      errors: {
+        required: 'Введите название',
+        length: 'Название до 40 символов',
+        taken: 'Такой зал уже есть',
+        range: 'Поле не вмещает объекты зала',
+      },
+    },
   },
   // One message per code of the closed list in tech.md §8. The client shows these by code
   // and never shows the server's debug message.

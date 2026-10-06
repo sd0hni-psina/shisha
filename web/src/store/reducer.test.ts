@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { HallState } from '../api/types';
+import type { HallObject, HallState } from '../api/types';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, type HallStoreState } from './reducer';
+import { initialHallState, reduce, withConnection, withLayoutAnswer, type HallStoreState } from './reducer';
 
 const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: 'h' };
 
@@ -89,5 +89,64 @@ describe('hall reducer', () => {
     const after = run([echo(2), snapshot(1, 'Зал после рестарта'), echo(2)], reconnecting);
     expect(after.state?.hall.name).toBe('Зал после рестарта');
     expect(after.seq).toBe(2);
+  });
+});
+
+const table = (id: string, x: number): HallObject => ({ id, hall_id: 'h', kind: 'table', label: id, shape: 'rect', x, y: 0, w: 8, h: 6, rotation: 0, seats: 4 });
+const layout = (seq: number, objects: HallObject[], name = 'Зал', fieldW = 160): ServerEnvelope => ({
+  ...base,
+  type: 'layout.updated',
+  seq,
+  data: { hall_id: 'h', hall: { id: 'h', venue_id: 'v', name, field_w: fieldW, field_h: 100, sort_order: 0 }, objects },
+});
+const withObjects = (seq: number, objects: HallObject[]): ServerEnvelope => {
+  const s = snapshot(seq);
+  return s.type === 'state.snapshot' ? { ...s, data: { ...s.data, objects } } : s;
+};
+
+// tech.md §9 v5: layout.updated replaces the objects and the hall; it never merges.
+describe('layout.updated in the hall reducer', () => {
+  it('replaces the objects, so a removed object leaves the map', () => {
+    const s = run([withObjects(5, [table('1', 0), table('2', 10)]), layout(6, [table('2', 20), table('3', 30)])]);
+    expect(s.state?.objects).toEqual([table('2', 20), table('3', 30)]);
+    expect(s.seq).toBe(6);
+    expect(s.needsResync).toBe(false);
+  });
+
+  it('takes the new name and field size of the hall', () => {
+    const s = run([snapshot(5), layout(6, [], 'Терраса', 120)]);
+    expect(s.state?.hall).toMatchObject({ name: 'Терраса', field_w: 120 });
+  });
+
+  it('applies the same event twice to the same result', () => {
+    const once = run([snapshot(5), layout(6, [table('1', 4)])]);
+    expect(run([layout(6, [table('1', 9)])], once)).toBe(once);
+  });
+
+  it('keeps the rest of the hall state', () => {
+    const s = run([snapshot(5, 'Зал'), echo(6, 'x'), layout(7, [table('1', 0)])]);
+    expect(s.lastEcho?.payload).toBe('x');
+    expect(s.state?.plan.grace_sec).toBe(120);
+  });
+});
+
+// REST answers of the editor reach the map before their own layout.updated does.
+describe('withLayoutAnswer', () => {
+  it('puts saved objects in place and takes archived ones out', () => {
+    const s = run([withObjects(5, [table('1', 0), table('2', 10)])]);
+    const next = withLayoutAnswer(s, { upsert: [table('2', 30), table('3', 40)], remove: ['1'] });
+    expect(next.state?.objects).toEqual([table('2', 30), table('3', 40)]);
+    expect(next.seq).toBe(5);
+  });
+
+  it('ignores objects of another hall and a store without a snapshot', () => {
+    const s = run([withObjects(5, [table('1', 0)])]);
+    expect(withLayoutAnswer(s, { upsert: [{ ...table('9', 0), hall_id: 'other' }], remove: [] }).state?.objects).toEqual([table('1', 0)]);
+    expect(withLayoutAnswer(initialHallState, { upsert: [table('1', 0)], remove: [] })).toBe(initialHallState);
+  });
+
+  it('takes a saved hall of the same id', () => {
+    const s = run([snapshot(5)]);
+    expect(withLayoutAnswer(s, { hall: { id: 'h', venue_id: 'v', name: 'Новое', field_w: 100, field_h: 80, sort_order: 0 } }).state?.hall.name).toBe('Новое');
   });
 });

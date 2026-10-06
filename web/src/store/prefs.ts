@@ -64,3 +64,9 @@ export function readSelectedHall(): string | null {
 export function storeSelectedHall(hallId: string): void {
   write(HALL_KEY, hallId);
 }
+
+/** The hall to open: the stored pick while the venue still has it, otherwise the first one. */
+export function pickHall<T extends { id: string }>(halls: readonly T[]): T | undefined {
+  const selected = readSelectedHall();
+  return halls.find((h) => h.id === selected) ?? halls[0];
+}

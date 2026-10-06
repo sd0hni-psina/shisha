@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Navigate } from 'react-router';
 
 import { ru } from '../../i18n/ru';
+import { useMeStore } from '../../store/me';
+import { pickHall } from '../../store/prefs';
 import { useSessionStore } from '../../store/session';
 import { EmptyState, Screen, Spinner } from '../../ui';
 import { isInstalled } from './installGate';
@@ -30,8 +32,31 @@ function Unreachable() {
 }
 
 /**
- * "/" has no screen of its own (tech.md §12 v4): a tab goes to /install, no session to /join, a session
- * to the profile until slice 3 brings the hall.
+ * With a session "/" opens the picked hall, or the first one (tech.md §12 v5). A venue without halls
+ * and a failed GET /me land on the profile, which shows either and offers a retry.
+ */
+function HallEntry() {
+  const status = useMeStore((s) => s.status);
+  const me = useMeStore((s) => s.me);
+  const load = useMeStore((s) => s.load);
+  useEffect(() => {
+    if (status === 'idle') {
+      void load();
+    }
+  }, [status, load]);
+  if (status === 'error') {
+    return <Navigate to="/settings/profile" replace />;
+  }
+  if (status !== 'ready' || me === null) {
+    return <Checking />;
+  }
+  const hall = pickHall(me.halls);
+  return <Navigate to={hall === undefined ? '/settings/profile' : `/hall/${hall.id}`} replace />;
+}
+
+/**
+ * "/" has no screen of its own (tech.md §12 v4, v5): a tab goes to /install, no session to /join, a
+ * session to its hall.
  */
 export function EntryRoute() {
   const status = useSessionStore((s) => s.status);
@@ -46,7 +71,7 @@ export function EntryRoute() {
     case 'anonymous':
       return <Navigate to="/join" replace />;
     case 'authenticated':
-      return <Navigate to="/settings/profile" replace />;
+      return <HallEntry />;
   }
 }
 

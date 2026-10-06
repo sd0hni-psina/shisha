@@ -1,0 +1,50 @@
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp1);
+  width: var(--tool);
+  height: var(--tool);
+  padding: 0;
+  border: 0;
+  border-radius: var(--rs);
+  background: transparent;
+  color: var(--mu);
+  font-family: var(--fu);
+  font-size: var(--fs10);
+  font-weight: 700;
+  line-height: var(--lh);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.active {
+  background: color-mix(in srgb, var(--ac) 22%, var(--surf));
+  color: var(--tx);
+}
+
+.active svg {
+  color: var(--ac);
+}
+
+.danger {
+  color: var(--re);
+}
+
+.tool:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.tool:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
+}

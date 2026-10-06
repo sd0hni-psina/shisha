@@ -3,12 +3,14 @@ import { create } from 'zustand';
 import { getAccessToken } from '../api/client';
 import { hallSocketUrl, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, type HallStoreState } from './reducer';
+import { initialHallState, reduce, withConnection, withLayoutAnswer, type HallStoreState, type LayoutAnswer } from './reducer';
 
 type HallStore = HallStoreState & {
   startHall: (hallId: string) => void;
   stopHall: () => void;
   sendEcho: (payload: unknown) => void;
+  /** Puts what a layout request answered on the map before its layout.updated arrives. */
+  applyLayoutAnswer: (answer: LayoutAnswer) => void;
 };
 
 function browserDeps(): WsDeps {
@@ -53,5 +55,6 @@ export const useHallStore = create<HallStore>((set, get) => {
       set({ ...initialHallState });
     },
     sendEcho: (payload) => client?.sendEcho(payload),
+    applyLayoutAnswer: (answer) => set(withLayoutAnswer(get(), answer)),
   };
 });

@@ -1,4 +1,4 @@
-// Shared types of tech.md §11 (v2 and v3). Field names are snake_case on the wire and here alike:
+// Shared types of tech.md §11 (v2 to v5). Field names are snake_case on the wire and here alike:
 // no conversion at the boundary. A field appears in tech.md first, then here.
 
 export type Role = 'owner' | 'admin' | 'master';
@@ -94,3 +94,22 @@ export type PushSubscriptionInput = {
 
 // v4: POST /venues/current/rotate-code
 export type JoinCode = { join_code: string };
+
+// v5: POST /halls; PATCH /halls/{hall_id} takes any of the fields
+export type HallInput = { name: string; field_w: number; field_h: number; sort_order: number };
+
+// v5: POST /halls/{hall_id}/objects
+export type ObjectInput = {
+  kind: ObjectKind; label: string; shape: Shape;
+  x: number; y: number; w: number; h: number; rotation: number; seats: number;
+};
+
+// v5: PATCH /objects/{object_id}; the kind never changes after creation
+export type ObjectPatch = Partial<Omit<ObjectInput, 'kind'>>;
+
+// v5: PUT /halls/{hall_id}/layout
+export type ObjectGeometry = { id: string; x: number; y: number; w: number; h: number; rotation: number };
+export type LayoutInput = { objects: ObjectGeometry[] };
+
+// v5: data of layout.updated
+export type LayoutUpdated = { hall_id: string; hall: Hall; objects: HallObject[] };

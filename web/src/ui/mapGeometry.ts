@@ -193,3 +193,118 @@ export function objectLayout(o: ObjectGeometry, unitPx: number, hasBadge: boolea
         : [],
   };
 }
+
+// --- Editing handles (tech.md §12 v5) ---------------------------------------------------------------
+
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Corner = 'nw' | 'ne' | 'se' | 'sw';
+export type SizeLimits = { min: number; max: number };
+
+export const CORNERS: readonly Corner[] = ['nw', 'ne', 'se', 'sw'];
+const CORNER_SIGN: Record<Corner, readonly [number, number]> = { nw: [-1, -1], ne: [1, -1], se: [1, 1], sw: [-1, 1] };
+
+/** Visible handle and its touch area, in screen px: the area never drops under --target. */
+export const HANDLE_PX = 11;
+export const HANDLE_HIT_PX = 44;
+/** Stem from the top edge to the rotation handle, and the gap to the angle bubble, in screen px. */
+export const ROTATE_STEM_PX = 24;
+const BUBBLE_GAP_PX = 22;
+
+/** The corner of the unrotated box, in field units. */
+export function cornerPoint(o: Rect, corner: Corner): Point {
+  const [sx, sy] = CORNER_SIGN[corner];
+  return { x: o.x + (o.w * (1 + sx)) / 2, y: o.y + (o.h * (1 + sy)) / 2 };
+}
+
+/**
+ * Resizes a box, possibly turned by `rotation` degrees around its center, from a corner dragged by
+ * (dx, dy) field units. The opposite corner stays where it is on screen; sizes are whole units within
+ * the limits. At the edge of the field the growth stops, so the box neither leaves the field nor
+ * slides away from the corner the admin is holding.
+ */
+export function resizeFromCorner(o: Rect, rotation: number, corner: Corner, dx: number, dy: number, limits: SizeLimits, fieldW: number, fieldH: number): Rect {
+  const [sx, sy] = CORNER_SIGN[corner];
+  const a = (rotation * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  // The pointer movement in the box's own axes.
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+  let w = clamp(Math.round(o.w + sx * lx), limits.min, Math.min(limits.max, fieldW));
+  let h = clamp(Math.round(o.h + sy * ly), limits.min, Math.min(limits.max, fieldH));
+  const place = (pw: number, ph: number): Rect => {
+    // The center moves by half the growth toward the dragged corner, turned back into field axes.
+    const gx = (sx * (pw - o.w)) / 2;
+    const gy = (sy * (ph - o.h)) / 2;
+    const cx = o.x + o.w / 2 + gx * cos - gy * sin;
+    const cy = o.y + o.h / 2 + gx * sin + gy * cos;
+    return { x: Math.round(cx - pw / 2) + 0, y: Math.round(cy - ph / 2) + 0, w: pw, h: ph };
+  };
+  for (let step = 0; step < 2 * limits.max; step += 1) {
+    const r = place(w, h);
+    const outX = r.x < 0 || r.x + w > fieldW;
+    const outY = r.y < 0 || r.y + h > fieldH;
+    if (!outX && !outY) {
+      return r;
+    }
+    const nextW = outX ? w + Math.sign(o.w - w) : w;
+    const nextH = outY ? h + Math.sign(o.h - h) : h;
+    if (nextW === w && nextH === h) {
+      break;
+    }
+    w = nextW;
+    h = nextH;
+  }
+  // A turned box can leave the field along the other axis; then it is pushed back in.
+  const r = place(w, h);
+  return { ...r, x: clamp(r.x, 0, fieldW - w), y: clamp(r.y, 0, fieldH - h) };
+}
+
+/**
+ * The angle that points the rotation handle, drawn above the top edge, at the pointer: 0 straight up,
+ * clockwise like SVG rotate(). Unsnapped; the editor snaps it to 15°.
+ */
+export function angleTowards(center: Point, pointer: Point): number {
+  const deg = (Math.atan2(pointer.x - center.x, center.y - pointer.y) * 180) / Math.PI;
+  return (deg + 360) % 360;
+}
+
+/** Where the angle bubble sits: past the rotation handle, turned with the object. */
+export function angleBubbleCenter(o: Rect, rotation: number, unitPx: number): Point {
+  const a = (rotation * Math.PI) / 180;
+  const d = o.h / 2 + (ROTATE_STEM_PX + BUBBLE_GAP_PX) / unitPx;
+  return { x: o.x + o.w / 2 + Math.sin(a) * d, y: o.y + o.h / 2 - Math.cos(a) * d };
+}
+
+export type Guide = { x1: number; y1: number; x2: number; y2: number };
+
+/**
+ * Alignment guides while an object is dragged: a line wherever an edge or the center of the moving box
+ * matches an edge or the center of another one, spanning both boxes.
+ */
+export function alignmentGuides(moving: Rect, others: readonly Rect[]): Guide[] {
+  const xs = (r: Rect) => [r.x, r.x + r.w / 2, r.x + r.w];
+  const ys = (r: Rect) => [r.y, r.y + r.h / 2, r.y + r.h];
+  const vertical = new Map<number, [number, number]>();
+  const horizontal = new Map<number, [number, number]>();
+  const extend = (m: Map<number, [number, number]>, at: number, lo: number, hi: number) => {
+    const span = m.get(at);
+    m.set(at, span === undefined ? [lo, hi] : [Math.min(span[0], lo), Math.max(span[1], hi)]);
+  };
+  for (const other of others) {
+    for (const x of xs(moving)) {
+      if (xs(other).includes(x)) {
+        extend(vertical, x, Math.min(moving.y, other.y), Math.max(moving.y + moving.h, other.y + other.h));
+      }
+    }
+    for (const y of ys(moving)) {
+      if (ys(other).includes(y)) {
+        extend(horizontal, y, Math.min(moving.x, other.x), Math.max(moving.x + moving.w, other.x + other.w));
+      }
+    }
+  }
+  return [
+    ...[...vertical].map(([x, [y1, y2]]) => ({ x1: x, y1, x2: x, y2 })),
+    ...[...horizontal].map(([y, [x1, x2]]) => ({ x1, y1: y, x2, y2: y })),
+  ];
+}

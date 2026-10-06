@@ -127,11 +127,13 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	hookahSvc := hookah.NewService(pool, hookahRepo, layoutRepo, venueRepo)
 	guard := auth.Guard(issuer, time.Now, staffSvc)
 	hub := realtime.NewHub(time.Now, a.logger)
+	layoutSvc := layout.NewService(pool, layoutRepo, hub, time.Now)
 
 	registrars := []httpx.Registrar{
 		account.NewHandler(accountSvc, cookies),
 		staff.NewHandler(staffSvc, guard, cookies),
 		venue.NewHandler(venueSvc, guard),
+		layout.NewHandler(layoutSvc, guard),
 		push.NewHandler(a.cfg.VAPIDPublicKey, push.NewService(pool, pushRepo, time.Now), guard),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,

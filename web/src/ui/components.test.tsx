@@ -19,6 +19,7 @@ import { Stepper } from './Stepper';
 import { TabBar } from './TabBar';
 import { TaskCard } from './TaskCard';
 import { Toast } from './Toast';
+import { ToolButton } from './ToolButton';
 
 afterEach(cleanup);
 
@@ -54,6 +55,31 @@ describe('IconButton', () => {
     render(<IconButton icon="settings" onClick={() => undefined} ariaLabel="Настройки" active />);
     const button = screen.getByRole('button', { name: 'Настройки' });
     expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('does not fire while disabled', () => {
+    const onClick = vi.fn();
+    render(<IconButton icon="undo" onClick={onClick} ariaLabel="Отменить" disabled />);
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
+describe('ToolButton', () => {
+  it('shows its caption, reports the active tool and fires on tap', () => {
+    const onClick = vi.fn();
+    render(<ToolButton icon="cursor" title="Выбор" onClick={onClick} active />);
+    const tool = screen.getByRole('button', { name: 'Выбор' });
+    expect(tool.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(tool);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it('does not fire while disabled', () => {
+    const onClick = vi.fn();
+    render(<ToolButton icon="trash" title="Удалить" onClick={onClick} danger disabled />);
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    expect(onClick).not.toHaveBeenCalled();
   });
 });
 
@@ -113,6 +139,14 @@ describe('SegmentedControl', () => {
     fireEvent.keyDown(screen.getByRole('radiogroup'), { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith('tasks');
     expect(screen.getByRole('radio', { name: 'Зал' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps the same choice and names when stacked', () => {
+    const onChange = vi.fn();
+    render(<SegmentedControl options={[{ value: 'circle', label: 'Круг', icon: 'circle' }, { value: 'rect', label: 'Прямоуг.', icon: 'rect' }]} value="rect" onChange={onChange} stacked />);
+    expect(screen.getByRole('radio', { name: 'Прямоуг.' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Круг' }));
+    expect(onChange).toHaveBeenCalledWith('circle');
   });
 });
 
@@ -289,6 +323,34 @@ describe('HallMap', () => {
     render(<HallMap objects={objects} statuses={{}} fieldW={160} fieldH={100} onObjectTap={onTap} />);
     fireEvent.keyDown(screen.getByRole('button', { name: `7, ${ru.ui.status.free}` }), { key: 'Enter' });
     expect(onTap).toHaveBeenCalledWith('t7');
+  });
+
+  it('draws corner and rotation handles with the angle for the selected object in the editor', () => {
+    const turned = [obj({ id: 't7', rotation: 45 }), objects[1] as HallObject];
+    const { container } = render(<HallMap objects={turned} statuses={{}} fieldW={160} fieldH={100} onObjectTap={() => undefined} editable selectedId="t7" />);
+    const handles = [...container.querySelectorAll('[data-handle]')].map((h) => h.getAttribute('data-handle'));
+    expect(handles).toEqual(['nw', 'ne', 'se', 'sw', 'rotate']);
+    expect(container.textContent).toContain(ru.map.degrees(45));
+  });
+
+  it('draws no handles outside the editor', () => {
+    const { container } = render(<HallMap objects={objects} statuses={{}} fieldW={160} fieldH={100} onObjectTap={() => undefined} selectedId="t7" />);
+    expect(container.querySelectorAll('[data-handle]')).toHaveLength(0);
+  });
+
+  it('reports a tap on the empty field but not on an object', () => {
+    const onBackground = vi.fn();
+    const onTap = vi.fn();
+    const { container } = render(
+      <HallMap objects={objects} statuses={{}} fieldW={160} fieldH={100} onObjectTap={onTap} editable onBackgroundTap={onBackground} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: `7, ${ru.ui.status.free}` }));
+    expect(onBackground).not.toHaveBeenCalled();
+    const field = container.querySelector('svg > rect');
+    expect(field).not.toBeNull();
+    fireEvent.click(field as Element);
+    expect(onBackground).toHaveBeenCalledOnce();
+    expect(onTap).toHaveBeenCalledOnce();
   });
 
   it('reports the visible field to the parent', () => {
