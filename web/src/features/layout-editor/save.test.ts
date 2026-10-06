@@ -23,26 +23,20 @@ function draft(): Edits {
 
 function fakeApi(fail?: string): { api: SaveApi; calls: string[] } {
   const calls: string[] = [];
-  const step = (name: string) => {
+  const step = <T,>(name: string, answer: T): Promise<T> => {
     calls.push(name);
-    if (name === fail) {
-      throw new ApiError(409, 'table_busy', 'busy', null);
-    }
+    return name === fail ? Promise.reject(new ApiError(409, 'table_busy', 'busy', null)) : Promise.resolve(answer);
   };
   const api: SaveApi = {
-    deleteObject: vi.fn(async (id: string) => step(`DELETE ${id}`)),
-    updateObject: vi.fn(async (id: string, patch: ObjectPatch) => {
-      step(`PATCH ${id} ${JSON.stringify(patch)}`);
-      return { ...obj(id), ...patch };
-    }),
-    createObject: vi.fn(async (_hall: string, body: ObjectInput) => {
-      step(`POST ${body.label}`);
-      return { id: 'srv-5', hall_id: 'h', ...body };
-    }),
-    placeObjects: vi.fn(async (_hall: string, body: LayoutInput) => {
-      step(`PUT ${body.objects.map((g) => g.id).join(',')}`);
-      return body.objects.map((g) => ({ ...obj(g.id), ...g }));
-    }),
+    deleteObject: vi.fn((id: string) => step(`DELETE ${id}`, undefined)),
+    updateObject: vi.fn((id: string, patch: ObjectPatch) => step(`PATCH ${id} ${JSON.stringify(patch)}`, { ...obj(id), ...patch })),
+    createObject: vi.fn((_hall: string, body: ObjectInput) => step(`POST ${body.label}`, { id: 'srv-5', hall_id: 'h', ...body })),
+    placeObjects: vi.fn((_hall: string, body: LayoutInput) =>
+      step(
+        `PUT ${body.objects.map((g) => g.id).join(',')}`,
+        body.objects.map((g) => ({ ...obj(g.id), ...g })),
+      ),
+    ),
   };
   return { api, calls };
 }

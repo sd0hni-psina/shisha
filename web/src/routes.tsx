@@ -4,8 +4,10 @@ import { createBrowserRouter, useNavigate } from 'react-router';
 import LoginScreen from './features/account/LoginScreen';
 import RegisterScreen from './features/account/RegisterScreen';
 import { EntryRoute, RequireInstalled, RequireSession } from './features/gate/Gate';
+import HallScreen from './features/hall/HallScreen';
 import InstallScreen from './features/install/InstallScreen';
 import JoinScreen from './features/join/JoinScreen';
+import LayoutEditorScreen from './features/layout-editor/LayoutEditorScreen';
 import ProfileScreen from './features/settings/ProfileScreen';
 import { ru } from './i18n/ru';
 import { EmptyState, Screen, Spinner } from './ui';
@@ -25,7 +27,7 @@ function NotFound() {
 }
 
 export const router = createBrowserRouter([
-  // tech.md §12 v4: "/" picks install, join or the profile; the hall replaces the profile in slice 3.
+  // tech.md §12 v4, v5: "/" picks install, join or the member's hall.
   { path: '/', element: <EntryRoute /> },
   { path: '/install', element: <InstallScreen /> },
   {
@@ -50,6 +52,22 @@ export const router = createBrowserRouter([
       <RequireInstalled>
         <RegisterScreen />
       </RequireInstalled>
+    ),
+  },
+  {
+    path: '/hall/:hallId',
+    element: (
+      <RequireSession>
+        <HallScreen />
+      </RequireSession>
+    ),
+  },
+  {
+    path: '/settings/layout',
+    element: (
+      <RequireSession>
+        <LayoutEditorScreen />
+      </RequireSession>
     ),
   },
   {

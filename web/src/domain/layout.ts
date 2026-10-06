@@ -172,7 +172,10 @@ export function savePlan(base: readonly HallObject[], e: Edits): SavePlan {
       layout.push({ id, x: o.x, y: o.y, w: o.w, h: o.h, rotation: o.rotation });
     }
   }
-  const create = e.added.map(({ id, hall_id: _hall, ...body }) => ({ tempId: id, body }));
+  const create = e.added.map((o) => ({
+    tempId: o.id,
+    body: { kind: o.kind, label: o.label, shape: o.shape, x: o.x, y: o.y, w: o.w, h: o.h, rotation: o.rotation, seats: o.seats },
+  }));
   return { remove, patch, create, layout };
 }
 

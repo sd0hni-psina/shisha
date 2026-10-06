@@ -44,7 +44,7 @@ describe('layout endpoints', () => {
 
   const answer = (status: number, body?: unknown) =>
     fetchMock.mockResolvedValueOnce(new Response(body === undefined ? null : JSON.stringify(body), { status }));
-  const sent = () => fetchMock.mock.calls.map((c) => [c[1]?.method, c[0], c[1]?.body === undefined ? undefined : JSON.parse(c[1].body as string)]);
+  const sent = () => fetchMock.mock.calls.map((c): unknown[] => [c[1]?.method, c[0], c[1]?.body === undefined ? undefined : (JSON.parse(c[1].body as string) as unknown)]);
 
   it('sends each request to its route of tech.md §8', async () => {
     answer(201, fx.hall);

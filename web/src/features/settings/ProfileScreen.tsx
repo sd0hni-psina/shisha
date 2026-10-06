@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 
 import { ApiError, errorText, NetworkError } from '../../api/errors';
 import type { Theme } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
-import { readSelectedHall } from '../../store/prefs';
+import { pickHall } from '../../store/prefs';
 import { useSessionStore } from '../../store/session';
-import { AppBar, Button, Card, EmptyState, Screen, SegmentedControl, Spinner } from '../../ui';
+import { AppBar, Button, Card, EmptyState, IconButton, Screen, SegmentedControl, Spinner } from '../../ui';
 import { ConnectionPanel } from './ConnectionPanel';
 import { PushPanel } from './PushPanel';
 import styles from './ProfileScreen.module.css';
@@ -43,9 +44,10 @@ export default function ProfileScreen() {
     }
   }, [status, load]);
 
-  // The hall picked on /join, or the first one; the hall screen of slice 3 takes this over.
-  const selected = readSelectedHall();
-  const hall = me?.halls.find((h) => h.id === selected) ?? me?.halls[0];
+  // The hall picked on /join or opened last, or the first one.
+  const hall = me === null ? undefined : pickHall(me.halls);
+  const navigate = useNavigate();
+  const editsLayout = me?.staff.role === 'owner' || me?.staff.role === 'admin';
 
   const themes: { value: Theme; label: string }[] = [
     { value: 'dark', label: t.themes.dark },
@@ -71,7 +73,7 @@ export default function ProfileScreen() {
 
   return (
     <Screen scroll>
-      <AppBar title={t.title} subtitle={me?.venue.name} />
+      <AppBar title={t.title} subtitle={me?.venue.name} left={<IconButton icon="back" onClick={() => void navigate('/')} ariaLabel={t.back} />} />
       <div className={styles.body}>
         {(status === 'idle' || status === 'loading') && (
           <div className={styles.center}>
@@ -114,6 +116,7 @@ export default function ProfileScreen() {
                 </ul>
               </div>
             </Card>
+            {editsLayout && <Button title={t.layout} onClick={() => void navigate('/settings/layout')} variant="sec" size="md" icon="grid" />}
             <PushPanel />
             {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
             {notice !== null && (
