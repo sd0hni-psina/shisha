@@ -101,6 +101,7 @@ func runServe(ctx context.Context, a app, args []string) error {
 // Every feature registers its routes here and nowhere else.
 func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	issuer := auth.NewIssuer([]byte(a.cfg.JWTSecret), a.cfg.AccessTTL)
+	cookies := auth.RefreshCookies{Domain: a.cfg.CookieDomain, TTL: a.cfg.RefreshTTL}
 
 	staffRepo := staff.NewRepository()
 	venueRepo := venue.NewRepository()
@@ -108,13 +109,15 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	hookahRepo := hookah.NewRepository()
 	pushRepo := push.NewRepository()
 
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo)
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, time.Now)
+	venueSvc := venue.NewService(pool, venueRepo, time.Now)
 	hookahSvc := hookah.NewService(pool, hookahRepo, layoutRepo, venueRepo)
 	guard := auth.Guard(issuer, time.Now, staffSvc)
 	hub := realtime.NewHub(time.Now, a.logger)
 
 	registrars := []httpx.Registrar{
-		staff.NewHandler(staffSvc, guard),
+		staff.NewHandler(staffSvc, guard, cookies),
+		venue.NewHandler(venueSvc, guard),
 		push.NewHandler(a.cfg.VAPIDPublicKey),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,

@@ -35,8 +35,8 @@ type api struct {
 func newAPI(pool *pgxpool.Pool) api {
 	now := time.Date(2026, 9, 23, 18, 0, 0, 0, time.UTC)
 	issuer := auth.NewIssuer(secret, 30*time.Minute)
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository())
-	h := staff.NewHandler(svc, auth.Guard(issuer, func() time.Time { return now }, svc))
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, func() time.Time { return now })
+	h := staff.NewHandler(svc, auth.Guard(issuer, func() time.Time { return now }, svc), auth.RefreshCookies{Domain: "localhost", TTL: time.Hour})
 	return api{
 		router: httpx.NewRouter(httpx.RouterConfig{Logger: slog.New(slog.DiscardHandler), Pinger: pool, Registrars: []httpx.Registrar{h}}),
 		issuer: issuer,
