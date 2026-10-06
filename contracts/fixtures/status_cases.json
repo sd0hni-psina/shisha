@@ -1,0 +1,277 @@
+{
+  "cases": [
+    {
+      "name": "no hookah is free",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": null,
+      "expected": "free"
+    },
+    {
+      "name": "finished hookah without events is free",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "finished", "events": [] },
+      "expected": "free"
+    },
+    {
+      "name": "finished hookah keeps an overdue due event for history and is free",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "finished", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:00:00Z" },
+        { "state": "cancelled", "due_at": "2026-09-23T18:30:30Z" }
+      ] },
+      "expected": "free"
+    },
+    {
+      "name": "finished hookah with a pending event inside the warn window is free",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "finished", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:30Z" }
+      ] },
+      "expected": "free"
+    },
+    {
+      "name": "active hookah without events is green",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [] },
+      "expected": "green"
+    },
+    {
+      "name": "active hookah with only a far pending event is green",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:40:00Z" }
+      ] },
+      "expected": "green"
+    },
+    {
+      "name": "due event past grace is red",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:27:00Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "due event exactly at the grace boundary is red",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:28:00Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "due event one second before the grace boundary is yellow",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:28:01Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "due event that fired this second is yellow",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:30:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "grace boundary is exact to the millisecond",
+      "now": "2026-09-23T18:30:00.500Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:28:00.500Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "one millisecond before the grace boundary is yellow",
+      "now": "2026-09-23T18:30:00.499Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:28:00.500Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "short grace_sec from the plan turns a due event red sooner",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 30,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:29:30Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "long grace_sec from the plan keeps a due event yellow",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 900,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:16:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "expired hookah without events is red",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "expired", "events": [] },
+      "expected": "red"
+    },
+    {
+      "name": "expired hookah with only confirmed events is red",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "expired", "events": [
+        { "state": "confirmed", "due_at": "2026-09-23T18:00:00Z" },
+        { "state": "confirmed", "due_at": "2026-09-23T18:15:00Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "expired beats a due event still within grace",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "expired", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:29:30Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "expired beats a pending event inside the warn window",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "expired", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:30Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "due event past grace on an expired hookah is red",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "expired", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:00:00Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "due event past grace beats another due event within grace",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:29:30Z" },
+        { "state": "due", "due_at": "2026-09-23T18:25:00Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "due event past grace beats a pending event inside the warn window",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:30Z" },
+        { "state": "due", "due_at": "2026-09-23T18:20:00Z" }
+      ] },
+      "expected": "red"
+    },
+    {
+      "name": "due event within grace beats a pending event inside the warn window",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:30Z" },
+        { "state": "due", "due_at": "2026-09-23T18:29:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "due event keeps the table yellow while the next pending event is far",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "due", "due_at": "2026-09-23T18:29:00Z" },
+        { "state": "pending", "due_at": "2026-09-23T18:45:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "pending event exactly warn_before_sec away is yellow",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:31:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "pending event one second outside the warn window is green",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:31:01Z" }
+      ] },
+      "expected": "green"
+    },
+    {
+      "name": "warn boundary is exact to the millisecond",
+      "now": "2026-09-23T18:29:00.250Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:00.250Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "one millisecond outside the warn window is green",
+      "now": "2026-09-23T18:29:00.250Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:00.251Z" }
+      ] },
+      "expected": "green"
+    },
+    {
+      "name": "long warn_before_sec from the plan warns earlier",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 300, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:35:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "pending event already past due while the scheduler lags is yellow",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:29:50Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "pending event far past due stays yellow because red needs a due event",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:20:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "warn_before_sec 0 keeps a pending event green until its due moment",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 0, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:01Z" }
+      ] },
+      "expected": "green"
+    },
+    {
+      "name": "warn_before_sec 0 turns a pending event yellow at its due moment",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 0, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "pending", "due_at": "2026-09-23T18:30:00Z" }
+      ] },
+      "expected": "yellow"
+    },
+    {
+      "name": "confirmed, missed and cancelled events are ignored",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "confirmed", "due_at": "2026-09-23T18:00:00Z" },
+        { "state": "missed", "due_at": "2026-09-23T18:10:00Z" },
+        { "state": "cancelled", "due_at": "2026-09-23T18:30:30Z" }
+      ] },
+      "expected": "green"
+    },
+    {
+      "name": "event confirmed early inside the warn window no longer warns",
+      "now": "2026-09-23T18:30:00Z", "warn_before_sec": 60, "grace_sec": 120,
+      "hookah": { "state": "active", "events": [
+        { "state": "confirmed", "due_at": "2026-09-23T18:30:30Z" },
+        { "state": "pending", "due_at": "2026-09-23T18:45:00Z" }
+      ] },
+      "expected": "green"
+    }
+  ]
+}

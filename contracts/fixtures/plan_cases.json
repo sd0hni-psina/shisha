@@ -1,0 +1,490 @@
+{
+  "cases": [
+    {
+      "name": "default plan from tech.md gives seven events with collisions resolved",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 3, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 4, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:45:00Z" },
+        { "seq": 5, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T19:00:00Z" },
+        { "seq": 6, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T19:15:00Z" },
+        { "seq": 7, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T19:20:00Z" }
+      ]
+    },
+    {
+      "name": "steps given in unsorted order give the same events as the sorted plan",
+      "started_at": "2026-09-23T21:30:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "due_at": "2026-09-23T21:35:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T21:45:00Z" },
+        { "seq": 3, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T22:00:00Z" },
+        { "seq": 4, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T22:15:00Z" },
+        { "seq": 5, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T22:30:00Z" },
+        { "seq": 6, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T22:45:00Z" },
+        { "seq": 7, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T22:50:00Z" }
+      ]
+    },
+    {
+      "name": "repeat landing exactly on the expire moment is dropped",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 600, "repeat_every_sec": 600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 1800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:30:00Z" }
+      ]
+    },
+    {
+      "name": "repeat stops at the last occurrence before expire",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 1000, "repeat_every_sec": 1000 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 2500 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:16:40Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:33:20Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:41:40Z" }
+      ]
+    },
+    {
+      "name": "repeats of every kind that land on the expire moment leave only expire",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 1200, "repeat_every_sec": 1200 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3000, "repeat_every_sec": 600 },
+          { "kind": "custom", "title": "Предложите воду", "offset_sec": 720, "repeat_every_sec": 720 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 3600 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:12:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 3, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 4, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:24:00Z" },
+        { "seq": 5, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 6, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:36:00Z" },
+        { "seq": 7, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:40:00Z" },
+        { "seq": 8, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:45:00Z" },
+        { "seq": 9, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:48:00Z" },
+        { "seq": 10, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:50:00Z" },
+        { "seq": 11, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T19:00:00Z" }
+      ]
+    },
+    {
+      "name": "bowl beats replace in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 1800 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 3000 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:50:00Z" }
+      ]
+    },
+    {
+      "name": "bowl beats a shake repeat in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 600, "repeat_every_sec": 600 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 1200 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 1500 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 2, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:25:00Z" }
+      ]
+    },
+    {
+      "name": "bowl beats check in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 900 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 900 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 1800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:30:00Z" }
+      ]
+    },
+    {
+      "name": "bowl beats a custom repeat in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "custom", "title": "Предложите воду", "offset_sec": 300, "repeat_every_sec": 300 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 900 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 1000 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 3, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 4, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:16:40Z" }
+      ]
+    },
+    {
+      "name": "replace beats a shake repeat in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 2000 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 2, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:33:20Z" }
+      ]
+    },
+    {
+      "name": "replace beats check in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 600 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 900 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:15:00Z" }
+      ]
+    },
+    {
+      "name": "a replace repeat beats custom in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "custom", "title": "Уберите пепел", "offset_sec": 1200 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 600, "repeat_every_sec": 600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 1500 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 2, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:25:00Z" }
+      ]
+    },
+    {
+      "name": "shake beats a check repeat in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 300, "repeat_every_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 700 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:11:40Z" }
+      ]
+    },
+    {
+      "name": "shake beats custom in the same second",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "custom", "title": "Предложите воду", "offset_sec": 900 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 1200 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:20:00Z" }
+      ]
+    },
+    {
+      "name": "check beats the first occurrence of a custom repeat",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "custom", "title": "Спросите про вкус", "offset_sec": 300, "repeat_every_sec": 300 },
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 300 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "custom", "title": "Спросите про вкус", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 3, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:13:20Z" }
+      ]
+    },
+    {
+      "name": "all five service kinds in one second leave bowl",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "custom", "title": "Предложите воду", "offset_sec": 1200 },
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 1200 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 1200 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1200 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 1200 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 2400 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:40:00Z" }
+      ]
+    },
+    {
+      "name": "replace repeat wins every collision with a denser shake repeat",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 300, "repeat_every_sec": 300 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 2000 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 3, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:15:00Z" },
+        { "seq": 4, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 5, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:25:00Z" },
+        { "seq": 6, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 7, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:33:20Z" }
+      ]
+    },
+    {
+      "name": "fractional started_at keeps its milliseconds on every event",
+      "started_at": "2026-09-23T18:00:00.250Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 60 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 120, "repeat_every_sec": 120 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 300 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:01:00.250Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:02:00.250Z" },
+        { "seq": 3, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:04:00.250Z" },
+        { "seq": 4, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:05:00.250Z" }
+      ]
+    },
+    {
+      "name": "started_at with a zone offset gives the same instants",
+      "started_at": "2026-09-23T23:00:00+05:00",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 300 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 600 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:10:00Z" }
+      ]
+    },
+    {
+      "name": "expire-only plan gives exactly one event",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 3600 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T19:00:00Z" }
+      ]
+    },
+    {
+      "name": "custom steps keep their own titles",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 300 },
+          { "kind": "custom", "title": "Предложите воду", "offset_sec": 1200 },
+          { "kind": "custom", "title": "Уточните, нужен ли второй кальян", "offset_sec": 2400, "repeat_every_sec": 2400 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 6000 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-23T18:05:00Z" },
+        { "seq": 2, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 3, "kind": "custom", "title": "Уточните, нужен ли второй кальян", "due_at": "2026-09-23T18:40:00Z" },
+        { "seq": 4, "kind": "custom", "title": "Уточните, нужен ли второй кальян", "due_at": "2026-09-23T19:20:00Z" },
+        { "seq": 5, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T19:40:00Z" }
+      ]
+    },
+    {
+      "name": "twelve-step plan gives twelve events in offset order",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 60 },
+          { "kind": "custom", "title": "Предложите воду", "offset_sec": 180 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 600 },
+          { "kind": "custom", "title": "Спросите про крепость", "offset_sec": 840 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1200 },
+          { "kind": "check", "title": "Проверьте жар", "offset_sec": 1500 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 1800 },
+          { "kind": "custom", "title": "Уберите пепельницу", "offset_sec": 2100 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 2400 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 2700 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3000 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 3300 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "due_at": "2026-09-23T18:01:00Z" },
+        { "seq": 2, "kind": "custom", "title": "Предложите воду", "due_at": "2026-09-23T18:03:00Z" },
+        { "seq": 3, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 4, "kind": "custom", "title": "Спросите про крепость", "due_at": "2026-09-23T18:14:00Z" },
+        { "seq": 5, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 6, "kind": "check", "title": "Проверьте жар", "due_at": "2026-09-23T18:25:00Z" },
+        { "seq": 7, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 8, "kind": "custom", "title": "Уберите пепельницу", "due_at": "2026-09-23T18:35:00Z" },
+        { "seq": 9, "kind": "replace", "title": "Замените угли", "due_at": "2026-09-23T18:40:00Z" },
+        { "seq": 10, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:45:00Z" },
+        { "seq": 11, "kind": "bowl", "title": "Замените чашу", "due_at": "2026-09-23T18:50:00Z" },
+        { "seq": 12, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:55:00Z" }
+      ]
+    },
+    {
+      "name": "shortest repeat produces an event every two minutes until expire",
+      "started_at": "2026-09-23T18:00:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 120, "repeat_every_sec": 120 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 2400 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:02:00Z" },
+        { "seq": 2, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:04:00Z" },
+        { "seq": 3, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:06:00Z" },
+        { "seq": 4, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:08:00Z" },
+        { "seq": 5, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:10:00Z" },
+        { "seq": 6, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:12:00Z" },
+        { "seq": 7, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:14:00Z" },
+        { "seq": 8, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:16:00Z" },
+        { "seq": 9, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:18:00Z" },
+        { "seq": 10, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:20:00Z" },
+        { "seq": 11, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:22:00Z" },
+        { "seq": 12, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:24:00Z" },
+        { "seq": 13, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:26:00Z" },
+        { "seq": 14, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:28:00Z" },
+        { "seq": 15, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:30:00Z" },
+        { "seq": 16, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:32:00Z" },
+        { "seq": 17, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:34:00Z" },
+        { "seq": 18, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:36:00Z" },
+        { "seq": 19, "kind": "shake", "title": "Стряхните угли", "due_at": "2026-09-23T18:38:00Z" },
+        { "seq": 20, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-23T18:40:00Z" }
+      ]
+    },
+    {
+      "name": "maximum expire offset of a day crosses midnight",
+      "started_at": "2026-09-23T23:30:00Z",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян", "offset_sec": 1800 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 86400 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": [
+        { "seq": 1, "kind": "check", "title": "Проверьте кальян", "due_at": "2026-09-24T00:00:00Z" },
+        { "seq": 2, "kind": "expire", "title": "Кальян отработал ресурс", "due_at": "2026-09-24T23:30:00Z" }
+      ]
+    }
+  ]
+}
