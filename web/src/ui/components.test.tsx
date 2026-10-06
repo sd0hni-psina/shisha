@@ -140,6 +140,14 @@ describe('SegmentedControl', () => {
     expect(onChange).toHaveBeenLastCalledWith('tasks');
     expect(screen.getByRole('radio', { name: 'Зал' }).getAttribute('aria-checked')).toBe('true');
   });
+
+  it('keeps the same choice and names when stacked', () => {
+    const onChange = vi.fn();
+    render(<SegmentedControl options={[{ value: 'circle', label: 'Круг', icon: 'circle' }, { value: 'rect', label: 'Прямоуг.', icon: 'rect' }]} value="rect" onChange={onChange} stacked />);
+    expect(screen.getByRole('radio', { name: 'Прямоуг.' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Круг' }));
+    expect(onChange).toHaveBeenCalledWith('circle');
+  });
 });
 
 describe('Stepper', () => {

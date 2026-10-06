@@ -80,6 +80,7 @@ export default function KitchenSinkScreen() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [viewport, setViewport] = useState<MapViewport>({ x: 0, y: 0, w: DEMO_FIELD.w, h: DEMO_FIELD.h });
   const [selected, setSelected] = useState<string | undefined>('table-7');
+  const [shape, setShape] = useState<'circle' | 'square' | 'rect'>('rect');
   const [objects, setObjects] = useState(DEMO_OBJECTS);
 
   const pickTheme = (choice: ThemeChoice) => {
@@ -316,6 +317,16 @@ export default function KitchenSinkScreen() {
               {d.rotation}: {rotation}°
             </span>
             <Slider value={rotation} min={0} max={180} step={15} ticks onChange={setRotation} />
+            <SegmentedControl
+              options={[
+                { value: 'circle', label: d.shapeCircle, icon: 'circle' },
+                { value: 'square', label: d.shapeSquare, icon: 'square' },
+                { value: 'rect', label: d.shapeRect, icon: 'rect' },
+              ]}
+              value={shape}
+              onChange={setShape}
+              stacked
+            />
             <Input value={name} onChange={setName} label={d.name} error={name === '' ? d.nameError : undefined} />
             <CodeInput length={4} value={code} onChange={setCode} />
           </div>

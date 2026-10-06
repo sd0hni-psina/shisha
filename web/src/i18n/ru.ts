@@ -135,6 +135,9 @@ export const ru = {
       toolWall: 'Стена',
       toolCopy: 'Дубль',
       toolDelete: 'Удалить',
+      shapeCircle: 'Круг',
+      shapeSquare: 'Квадрат',
+      shapeRect: 'Прямоуг.',
     },
   },
   // Entry route and the guards around the screens that need an installed app and a session.

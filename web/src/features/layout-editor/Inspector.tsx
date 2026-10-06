@@ -66,7 +66,7 @@ export function Inspector({ object: o, issue, field, onChange }: InspectorProps)
       {!wall && (
         <>
           <span className={styles.fieldLabel}>{t.shape}</span>
-          <SegmentedControl options={SHAPES} value={shapeChoice(o)} onChange={(choice) => set(shapePatch(choice, o))} />
+          <SegmentedControl options={SHAPES} value={shapeChoice(o)} onChange={(choice) => set(shapePatch(choice, o))} stacked />
         </>
       )}
       <Stepper label={t.width} value={o.w} min={SIZE_MIN} max={Math.min(SIZE_MAX, field.w)} step={1} onChange={(w) => set({ w }, 'w')} />
