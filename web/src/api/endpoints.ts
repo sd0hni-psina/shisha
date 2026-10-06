@@ -1,5 +1,22 @@
 import { request } from './client';
-import type { AccountSession, Hall, JoinSession, Me, PushSubscriptionInput, Role, Staff, Theme, Venue } from './types';
+import type {
+  AccountSession,
+  Hall,
+  HallInput,
+  HallObject,
+  JoinSession,
+  LayoutInput,
+  Me,
+  ObjectInput,
+  ObjectKind,
+  ObjectPatch,
+  PushSubscriptionInput,
+  Role,
+  Shape,
+  Staff,
+  Theme,
+  Venue,
+} from './types';
 
 /** The response does not match tech.md §11; the message names the first field that broke. */
 export class DecodeError extends Error {
@@ -79,11 +96,11 @@ function halls(o: Obj, path: string): Hall[] {
   if (!Array.isArray(o.halls)) {
     throw new DecodeError(`${path}.halls`);
   }
-  return o.halls.map(decodeHall);
+  return o.halls.map((h, i) => decodeHall(h, `halls[${i}]`));
 }
 
-function decodeHall(u: unknown, i: number): Hall {
-  const path = `halls[${i}]`;
+/** Strict decoder of Hall (tech.md §11), the answer of POST and PATCH /halls. */
+export function decodeHall(u: unknown, path = 'hall'): Hall {
   const o = obj(u, path);
   return {
     id: str(o, 'id', path),
@@ -119,6 +136,35 @@ export function decodeAccountSession(u: unknown): AccountSession {
 export function decodeJoinSession(u: unknown): JoinSession {
   const o = obj(u, 'join');
   return { access_token: token(o, 'join'), venue: decodeVenue(o.venue), halls: halls(o, 'join') };
+}
+
+const KINDS: readonly ObjectKind[] = ['table', 'bar_seat', 'partition'];
+const SHAPES: readonly Shape[] = ['rect', 'circle'];
+
+/** Strict decoder of HallObject (tech.md §11), the answer of the object endpoints. */
+export function decodeHallObject(u: unknown, path = 'object'): HallObject {
+  const o = obj(u, path);
+  return {
+    id: str(o, 'id', path),
+    hall_id: str(o, 'hall_id', path),
+    kind: oneOf(o, 'kind', KINDS, path),
+    label: str(o, 'label', path),
+    shape: oneOf(o, 'shape', SHAPES, path),
+    x: int(o, 'x', path),
+    y: int(o, 'y', path),
+    w: int(o, 'w', path),
+    h: int(o, 'h', path),
+    rotation: int(o, 'rotation', path),
+    seats: int(o, 'seats', path),
+  };
+}
+
+/** Strict decoder of a HallObject list: the answer of PUT /halls/{id}/layout and layout.updated objects. */
+export function decodeHallObjects(u: unknown, path = 'objects'): HallObject[] {
+  if (!Array.isArray(u)) {
+    throw new DecodeError(path);
+  }
+  return u.map((o, i) => decodeHallObject(o, `${path}[${i}]`));
 }
 
 const none = (): void => undefined;
@@ -158,4 +204,34 @@ export function deleteSubscription(endpoint: string): Promise<void> {
 /** Public VAPID key (tech.md §8 v3); empty when the server sends no real pushes in this environment. */
 export function getVapidKey(): Promise<{ public_key: string }> {
   return request('/push/vapid-key', {}, (u) => ({ public_key: str(obj(u, 'vapid'), 'public_key', 'vapid') }));
+}
+
+// Layout (tech.md §8 v5): owner and admin only.
+
+export function createHall(body: HallInput): Promise<Hall> {
+  return request('/halls', { method: 'POST', body }, (u) => decodeHall(u));
+}
+
+export function updateHall(hallId: string, patch: Partial<HallInput>): Promise<Hall> {
+  return request(`/halls/${encodeURIComponent(hallId)}`, { method: 'PATCH', body: patch }, (u) => decodeHall(u));
+}
+
+export function deleteHall(hallId: string): Promise<void> {
+  return request(`/halls/${encodeURIComponent(hallId)}`, { method: 'DELETE' }, none);
+}
+
+export function createObject(hallId: string, body: ObjectInput): Promise<HallObject> {
+  return request(`/halls/${encodeURIComponent(hallId)}/objects`, { method: 'POST', body }, (u) => decodeHallObject(u));
+}
+
+export function updateObject(objectId: string, patch: ObjectPatch): Promise<HallObject> {
+  return request(`/objects/${encodeURIComponent(objectId)}`, { method: 'PATCH', body: patch }, (u) => decodeHallObject(u));
+}
+
+export function deleteObject(objectId: string): Promise<void> {
+  return request(`/objects/${encodeURIComponent(objectId)}`, { method: 'DELETE' }, none);
+}
+
+export function placeObjects(hallId: string, body: LayoutInput): Promise<HallObject[]> {
+  return request(`/halls/${encodeURIComponent(hallId)}/layout`, { method: 'PUT', body }, (u) => decodeHallObjects(u));
 }
