@@ -3,6 +3,7 @@ package hookah_test
 import (
 	"encoding/json"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,7 +30,10 @@ func seeded(t *testing.T) (*pgxpool.Pool, seed.Result) {
 }
 
 func newService(pool *pgxpool.Pool) *hookah.Service {
-	return hookah.NewService(pool, hookah.NewRepository(), layout.NewRepository(), venue.NewRepository())
+	return hookah.NewService(hookah.Config{
+		Pool: pool, Hookahs: hookah.NewRepository(), Layout: layout.NewRepository(), Venues: venue.NewRepository(),
+		Clock: func() time.Time { return seedNow }, Writes: &sync.Mutex{},
+	})
 }
 
 func TestHallStateHoldsTheHallWithItsLiveHookahs(t *testing.T) {
