@@ -38,6 +38,7 @@ import {
   type MapViewport,
   type Tone,
 } from '../../ui';
+import { MapContext } from '../../ui/mapContext';
 import { serverNow } from '../../ws/clock';
 import { DEMO_FIELD, DEMO_OBJECTS, DEMO_STATUSES } from './demoHall';
 import styles from './KitchenSinkScreen.module.css';
@@ -88,22 +89,17 @@ export default function KitchenSinkScreen() {
 
   return (
     <Screen scroll>
-      <AppBar
-        title={t.title}
-        subtitle={t.subtitle}
-        right={
-          <SegmentedControl
-            options={[
-              { value: 'dark', label: t.theme.dark },
-              { value: 'light', label: t.theme.light },
-              { value: 'system', label: t.theme.system },
-            ]}
-            value={theme}
-            onChange={pickTheme}
-          />
-        }
-      />
+      <AppBar title={t.title} subtitle={t.subtitle} />
       <div className={styles.grid}>
+        <SegmentedControl
+          options={[
+            { value: 'dark', label: t.theme.dark },
+            { value: 'light', label: t.theme.light },
+            { value: 'system', label: t.theme.system },
+          ]}
+          value={theme}
+          onChange={pickTheme}
+        />
         <Section title={t.sections.buttons}>
           {SIZES.map((size) => (
             <div key={size} className={styles.row}>
@@ -291,9 +287,13 @@ export default function KitchenSinkScreen() {
               onObjectTap={noop}
             />
           </div>
-          <svg className={styles.shapeRow} viewBox="0 0 40 12">
-            <ObjectShape object={{ ...STATUS_ROW[0]!, x: 2, y: 2, w: 10, h: 7 }} status="green" badge="18м" />
-          </svg>
+          {/* ObjectShape alone needs the scale HallMap normally provides: 160px for 40 units. */}
+          <MapContext.Provider value={{ unitPx: 4, warnIds: new Set() }}>
+            <svg className={styles.shapeRow} viewBox="0 0 40 12">
+              <ObjectShape object={{ ...STATUS_ROW[2]!, x: 2, y: 2, w: 12, h: 8 }} status="green" badge="18м" />
+              <ObjectShape object={{ ...STATUS_ROW[3]!, x: 18, y: 2, w: 12, h: 8 }} status="yellow" badge={d.erlan} selected />
+            </svg>
+          </MapContext.Provider>
         </Section>
 
         <Section title={t.sections.forms}>
