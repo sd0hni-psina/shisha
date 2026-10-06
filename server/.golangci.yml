@@ -23,6 +23,9 @@ linters:
       check-type-assertions: true
     misspell:
       locale: US
+      # "cancelled" is a state value fixed by tech.md §6 and §11.
+      ignore-rules:
+        - cancelled
     revive:
       rules:
         - name: blank-imports
