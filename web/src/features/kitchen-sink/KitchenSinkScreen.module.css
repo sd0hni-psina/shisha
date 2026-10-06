@@ -1,0 +1,166 @@
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp10);
+  padding: 0 var(--sp6) var(--sp10);
+}
+
+/* Landscape phone and wider: two columns, as the landscape hall layout uses the width. */
+@media (orientation: landscape) and (min-width: 700px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp6);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  color: var(--mu);
+  font-size: var(--fs11);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.label {
+  color: var(--mu);
+  font-size: var(--fs13);
+  font-weight: 600;
+}
+
+.text {
+  margin: 0;
+  color: var(--mu);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp4);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp5);
+}
+
+.cardBody {
+  padding: var(--sp7);
+}
+
+.strip {
+  display: flex;
+  gap: var(--sp5);
+  overflow-x: auto;
+  padding-bottom: var(--sp2);
+}
+
+.timer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp5);
+  padding: var(--sp8);
+}
+
+.phone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp4);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+
+.phone > .label,
+.phone > .strip {
+  padding: 0 var(--sp6);
+}
+
+.map {
+  position: relative;
+  height: 60dvh;
+  min-height: 280px;
+  margin: 0 var(--sp6);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.landscape .map {
+  flex: 3;
+  height: auto;
+  min-height: 240px;
+  margin: 0;
+}
+
+.chipCorner {
+  position: absolute;
+  top: var(--sp5);
+  right: var(--sp5);
+}
+
+.miniCorner {
+  position: absolute;
+  right: var(--sp5);
+  bottom: var(--sp5);
+}
+
+.landscape {
+  display: flex;
+  gap: var(--sp6);
+  min-height: 260px;
+}
+
+.side {
+  display: flex;
+  flex: 2;
+  flex-direction: column;
+  gap: var(--sp4);
+  min-width: 0;
+}
+
+.editorMap {
+  position: relative;
+  height: 320px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+}
+
+.statusMap {
+  height: 120px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.shapeRow {
+  width: 160px;
+  height: 48px;
+  background: var(--field);
+}
+
+.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: var(--sp4);
+}
+
+.icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp2);
+  color: var(--mu);
+  font-size: var(--fs11);
+}
