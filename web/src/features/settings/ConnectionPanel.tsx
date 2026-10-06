@@ -1,0 +1,72 @@
+import { useEffect } from 'react';
+
+import { ru } from '../../i18n/ru';
+import { useHallStore } from '../../store/hall';
+import { selectConnection, selectHallName, selectLastEcho, selectSeq, selectStaffOnline } from '../../store/selectors';
+import { Badge, Button, Card, type Tone } from '../../ui';
+import type { IconName } from '../../ui';
+import { useServerSecond } from '../../ui/useServerSecond';
+import type { WsStatus } from '../../ws/client';
+import { getOffsetMs, serverNow } from '../../ws/clock';
+import styles from './ConnectionPanel.module.css';
+
+const t = ru.ws;
+
+const STATUS: Record<WsStatus, { tone: Tone; icon: IconName }> = {
+  open: { tone: 'green', icon: 'check' },
+  connecting: { tone: 'yellow', icon: 'clock' },
+  closed: { tone: 'red', icon: 'alert' },
+};
+
+/** Live link to one hall: status, clock offset, last seq and the echo check of slice 0. */
+export function ConnectionPanel({ hallId }: { hallId: string }) {
+  const startHall = useHallStore((s) => s.startHall);
+  const stopHall = useHallStore((s) => s.stopHall);
+  const sendEcho = useHallStore((s) => s.sendEcho);
+  const connection = useHallStore(selectConnection);
+  const seq = useHallStore(selectSeq);
+  const hallName = useHallStore(selectHallName);
+  const online = useHallStore(selectStaffOnline);
+  const lastEcho = useHallStore(selectLastEcho);
+  // Re-render every second so the offset shown follows the latest pong.
+  useServerSecond();
+
+  useEffect(() => {
+    startHall(hallId);
+    return () => stopHall();
+  }, [hallId, startHall, stopHall]);
+
+  const status = STATUS[connection];
+  const offset = (getOffsetMs() / 1000).toFixed(1);
+
+  return (
+    <Card>
+      <div className={styles.panel}>
+        <div className={styles.head}>
+          <h2 className={styles.title}>{t.title}</h2>
+          <Badge title={t.status[connection]} tone={status.tone} icon={status.icon} />
+        </div>
+        <dl className={styles.facts}>
+          <dt>{t.hall}</dt>
+          <dd>{hallName ?? t.unknown}</dd>
+          <dt>{t.offset}</dt>
+          <dd className={styles.mono}>{t.offsetValue(offset)}</dd>
+          <dt>{t.seq}</dt>
+          <dd className={styles.mono}>{seq ?? t.unknown}</dd>
+          <dt>{t.online}</dt>
+          <dd className={styles.mono}>{online.length}</dd>
+          <dt>{t.lastEcho}</dt>
+          <dd>{lastEcho === null ? t.noEcho : `#${lastEcho.seq}`}</dd>
+        </dl>
+        <Button
+          title={t.echo}
+          onClick={() => sendEcho({ text: t.echoText, at: serverNow() })}
+          variant="sec"
+          size="md"
+          icon="wifi"
+          disabled={connection !== 'open'}
+        />
+      </div>
+    </Card>
+  );
+}

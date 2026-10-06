@@ -119,7 +119,20 @@ export const ru = {
   profile: {
     title: 'Профиль',
   },
-  ws: {},
+  ws: {
+    title: 'Связь с залом',
+    status: { open: 'Онлайн', connecting: 'Подключение', closed: 'Нет связи' },
+    hall: 'Зал',
+    offset: 'Сдвиг часов телефона',
+    offsetValue: (seconds: string) => `${seconds} с`,
+    seq: 'Последнее событие',
+    online: 'Мастеров онлайн',
+    echo: 'Отправить эхо',
+    echoText: 'проверка связи',
+    lastEcho: 'Эхо вернулось',
+    noEcho: 'Эха ещё не было',
+    unknown: '—',
+  },
   // One message per code of the closed list in tech.md §8. The client shows these by code
   // and never shows the server's debug message.
   errors: {
