@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import authFixture from '../../../contracts/fixtures/auth.json';
 import meFixture from '../../../contracts/fixtures/me.json';
-import { request, setAccessToken } from './client';
-import { DecodeError, decodeMe } from './endpoints';
+import { decodeAccessToken, getAccessToken, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
+import { DecodeError, decodeAccountSession, decodeJoinSession, decodeMe } from './endpoints';
 import { ApiError, NetworkError, parseErrorBody } from './errors';
 
 const response = (meFixture as { response: unknown }).response;
@@ -94,5 +95,119 @@ describe('parseErrorBody', () => {
     expect(parseErrorBody(null)).toBeNull();
     expect(parseErrorBody({ error: 'x' })).toBeNull();
     expect(parseErrorBody({ code: 'not_found' })).toBeNull();
+  });
+});
+
+const auth = authFixture as Record<'register' | 'login' | 'refresh' | 'join', unknown>;
+
+// Client half of the auth contract test; the server checks its live responses against the same file.
+describe('auth decoders against contracts/fixtures/auth.json', () => {
+  it('accepts every response of the fixture and keeps every field', () => {
+    expect(decodeAccountSession(auth.register)).toEqual(auth.register);
+    expect(decodeAccountSession(auth.login)).toEqual(auth.login);
+    expect(decodeAccessToken(auth.refresh)).toEqual(auth.refresh);
+    expect(decodeJoinSession(auth.join)).toEqual(auth.join);
+  });
+
+  it.each([
+    ['an empty access token', () => decodeAccountSession({ ...(auth.login as object), access_token: '' })],
+    ['a join without halls', () => decodeJoinSession({ ...(auth.join as object), halls: undefined })],
+    ['a join with a broken hall', () => decodeJoinSession({ ...(auth.join as object), halls: [{ id: 'x' }] })],
+    ['a session without venue', () => decodeAccountSession({ access_token: 't' })],
+    ['a refresh with a numeric token', () => decodeAccessToken({ access_token: 1 })],
+  ])('rejects %s', (_name, run) => {
+    expect(run).toThrow();
+  });
+});
+
+describe('transparent refresh', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  let ended = 0;
+  let off: () => void = () => undefined;
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+    setAccessToken('old');
+    ended = 0;
+    off = onSessionEnd(() => {
+      ended += 1;
+    });
+  });
+  afterEach(() => {
+    off();
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+    setAccessToken(null);
+  });
+
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const unauthorized = () => json(401, { error: { code: 'unauthorized', message: 'x' } });
+  // request() always passes the URL as a string.
+  const url = (input: Parameters<typeof fetch>[0]) => input as string;
+  const calls = () => fetchMock.mock.calls.map((c) => `${c[1]?.method ?? 'GET'} ${url(c[0])} ${(c[1]?.headers as Record<string, string>).Authorization ?? '-'}`);
+
+  it('renews an expired token by the cookie and repeats the request once', async () => {
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(json(200, { access_token: 'new' }))
+      .mockResolvedValueOnce(json(200, { ok: true }));
+    await expect(request('/me', {}, (u) => u)).resolves.toEqual({ ok: true });
+    expect(calls()).toEqual(['GET /api/v1/me Bearer old', 'POST /api/v1/auth/refresh -', 'GET /api/v1/me Bearer new']);
+    expect(getAccessToken()).toBe('new');
+    expect(ended).toBe(0);
+  });
+
+  it('shares one refresh between parallel requests, since the cookie rotates', async () => {
+    let release: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementation((input) => {
+      const path = url(input);
+      if (path.endsWith('/auth/refresh')) {
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      const auth = (fetchMock.mock.lastCall?.[1]?.headers as Record<string, string>).Authorization;
+      return Promise.resolve(auth === 'Bearer new' ? json(200, { path }) : unauthorized());
+    });
+    const all = Promise.all([request('/me', {}, (u) => u), request('/halls/1/state', {}, (u) => u)]);
+    await vi.waitFor(() => expect(calls().filter((c) => c.includes('/auth/refresh'))).toHaveLength(1));
+    release(json(200, { access_token: 'new' }));
+    await expect(all).resolves.toHaveLength(2);
+    expect(calls().filter((c) => c.includes('/auth/refresh'))).toHaveLength(1);
+  });
+
+  it('ends the session when the cookie is dead', async () => {
+    fetchMock.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized());
+    await expect(request('/me', {}, (u) => u)).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(getAccessToken()).toBeNull();
+    expect(ended).toBe(1);
+  });
+
+  it('ends the session of a blocked member', async () => {
+    fetchMock.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(json(403, { error: { code: 'forbidden', message: 'x' } }));
+    await expect(request('/me', {}, (u) => u)).rejects.toBeInstanceOf(ApiError);
+    expect(ended).toBe(1);
+  });
+
+  it('keeps the session when the server is unreachable during the refresh', async () => {
+    fetchMock.mockResolvedValueOnce(unauthorized()).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(request('/me', {}, (u) => u)).rejects.toBeInstanceOf(NetworkError);
+    expect(getAccessToken()).toBe('old');
+    expect(ended).toBe(0);
+  });
+
+  it('never refreshes for the auth routes themselves or without a token', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(unauthorized()));
+    await expect(request('/auth/login', { method: 'POST', body: {} }, (u) => u)).rejects.toMatchObject({ code: 'unauthorized' });
+    setAccessToken(null);
+    await expect(request('/me', {}, (u) => u)).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(calls()).toEqual(['POST /api/v1/auth/login Bearer old', 'GET /api/v1/me -']);
+    expect(ended).toBe(0);
+  });
+
+  it('refreshes once for many callers and reports the outcome to each', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { access_token: 'next' }));
+    await expect(Promise.all([refreshAccessToken(), refreshAccessToken()])).resolves.toEqual([true, true]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
   });
 });
