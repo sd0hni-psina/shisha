@@ -1,0 +1,94 @@
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp4);
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  font-family: var(--fu);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.button[aria-busy='true'] {
+  opacity: 0.8;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sizes of tech.md §12 */
+.lg {
+  min-height: var(--h-lg);
+  padding: 0 var(--sp9);
+  font-size: var(--fs16);
+}
+
+.md {
+  min-height: var(--h-md);
+  padding: 0 var(--sp9);
+  font-size: var(--fs15);
+}
+
+.sm {
+  min-height: var(--h-sm);
+  padding: 0 var(--sp7);
+  border-radius: var(--rs);
+  font-size: var(--fs14);
+}
+
+/* 38px looks right on screen, but a thumb needs --target: extend the hit area invisibly. */
+.sm::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--target);
+  transform: translateY(-50%);
+}
+
+/* Variants */
+.pri {
+  background: var(--ac);
+  color: var(--acink);
+}
+
+.sec {
+  background: var(--surf2);
+  border-color: var(--line);
+  color: var(--tx);
+}
+
+.dan {
+  background: var(--re);
+  color: var(--reink);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--ac);
+}
+
+.gdan {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--re) 40%, transparent);
+  color: var(--re);
+}

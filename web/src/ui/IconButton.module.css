@@ -1,0 +1,22 @@
+.button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--ib);
+  height: var(--ib);
+  padding: 0;
+  border: 0;
+  border-radius: var(--rs);
+  background: transparent;
+  color: var(--tx);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.active {
+  background: color-mix(in srgb, var(--ac) 20%, var(--surf));
+}
+
+.accent {
+  color: var(--ac);
+}

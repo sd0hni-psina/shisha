@@ -1,0 +1,27 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp3);
+  padding: var(--sp2) var(--sp5);
+  border: 1px solid var(--line);
+  border-radius: var(--rp);
+  background: color-mix(in srgb, var(--surf) 88%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--tx);
+  font-size: var(--fs12);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chip svg {
+  color: var(--mu);
+}
+
+.warn {
+  border-color: color-mix(in srgb, var(--re) 55%, transparent);
+}
+
+.warn svg {
+  color: var(--re);
+}

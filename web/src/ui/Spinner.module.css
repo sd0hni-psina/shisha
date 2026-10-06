@@ -1,0 +1,31 @@
+.spinner {
+  display: inline-flex;
+  flex: none;
+  color: currentColor;
+}
+
+.spinner svg {
+  animation: spin 0.8s linear infinite;
+}
+
+.track {
+  stroke: currentColor;
+  opacity: 0.25;
+}
+
+.arc {
+  stroke: currentColor;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A still arc still reads as "busy" next to the label; motion is only an extra. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner svg {
+    animation: none;
+  }
+}
