@@ -132,7 +132,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		account.NewHandler(accountSvc, cookies),
 		staff.NewHandler(staffSvc, guard, cookies),
 		venue.NewHandler(venueSvc, guard),
-		push.NewHandler(a.cfg.VAPIDPublicKey),
+		push.NewHandler(a.cfg.VAPIDPublicKey, push.NewService(pool, pushRepo, time.Now), guard),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,
 			Issuer:         issuer,
