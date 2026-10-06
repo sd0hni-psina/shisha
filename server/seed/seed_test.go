@@ -2,13 +2,16 @@ package seed_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"shisha/server/internal/auth"
 	"shisha/server/internal/domain"
 	"shisha/server/internal/store"
 	"shisha/server/internal/store/storetest"
@@ -53,6 +56,22 @@ func TestSeedFillsTheMockupVenue(t *testing.T) {
 	require.Len(t, res.Objects[seed.VIPHall], 4)
 	require.Contains(t, res.Hookahs, "7")
 	require.Contains(t, res.Hookahs, "Б1")
+}
+
+// tech.md §14 v4: the stored hash stays the hash of the documented password, at the production count.
+func TestSeedOwnerPasswordHashMatchesThePassword(t *testing.T) {
+	h := auth.NewPasswordHasher(auth.DefaultPasswordIterations)
+	require.True(t, h.Verify(seed.OwnerPasswordHash, seed.OwnerPassword))
+	require.False(t, h.Verify(seed.OwnerPasswordHash, seed.OwnerPassword+"!"))
+	require.True(t, strings.HasPrefix(seed.OwnerPasswordHash, fmt.Sprintf("pbkdf2-sha256$%d$", auth.DefaultPasswordIterations)))
+
+	ctx := t.Context()
+	pool := storetest.New(t)
+	_, err := seed.Run(ctx, pool, seed.Options{Now: now})
+	require.NoError(t, err)
+	var stored string
+	require.NoError(t, pool.QueryRow(ctx, `select password_hash from accounts where email = $1`, seed.OwnerEmail).Scan(&stored))
+	require.Equal(t, seed.OwnerPasswordHash, stored)
 }
 
 func TestSeedObjectsFitTheirField(t *testing.T) {
