@@ -1,0 +1,96 @@
+# PR gate of tech.md §14: nothing reaches main unless every check here is green.
+name: pr
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['slice/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hookah
+          POSTGRES_PASSWORD: hookah
+          POSTGRES_DB: hookah
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hookah -d hookah"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://hookah:hookah@localhost:5432/hookah?sslmode=disable
+      TEST_DATABASE_URL: postgres://hookah:hookah@localhost:5432/hookah?sslmode=disable
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: go vet
+        run: go vet ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.13.2
+          working-directory: server
+      # Twice: the second run proves the migration set is idempotent on an applied database.
+      - name: goose up on an ephemeral Postgres
+        run: |
+          go run ./cmd/api migrate
+          go run ./cmd/api migrate
+      - name: go test
+        run: go test ./... -race
+      - name: docker build
+        run: docker build -t shisha-api:ci .
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: tsc --noEmit
+        run: npm run typecheck
+      - name: eslint
+        run: npm run lint
+      - name: vitest
+        run: npm run test
+      - name: vite build
+        run: npm run build
+      - name: install browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: playwright on the built app
+        run: npm run e2e
+        env:
+          CI: 'true'
+      - name: keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
