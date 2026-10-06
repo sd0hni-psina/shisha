@@ -242,6 +242,51 @@ func (m Me) MarshalJSON() ([]byte, error) {
 	return marshalWire("me", w)
 }
 
+// AccountSession answers POST /auth/register and POST /auth/login (tech.md §11 v4).
+type AccountSession struct {
+	AccessToken string `json:"access_token"`
+	Venue       Venue  `json:"venue"`
+}
+
+// JoinSession answers POST /join (tech.md §11 v4).
+type JoinSession struct {
+	AccessToken string `json:"access_token"`
+	Venue       Venue  `json:"venue"`
+	Halls       []Hall `json:"halls"`
+}
+
+// MarshalJSON encodes a nil Halls as [].
+func (j JoinSession) MarshalJSON() ([]byte, error) {
+	type wire JoinSession
+	w := wire(j)
+	w.Halls = nonNil(w.Halls)
+	return marshalWire("join session", w)
+}
+
+// AccessToken answers POST /auth/refresh (tech.md §11 v4).
+type AccessToken struct {
+	AccessToken string `json:"access_token"`
+}
+
+// JoinCode answers POST /venues/current/rotate-code (tech.md §11 v4).
+type JoinCode struct {
+	JoinCode string `json:"join_code"`
+}
+
+// PushKeys are the encryption keys of a Web Push subscription.
+type PushKeys struct {
+	P256dh string `json:"p256dh"`
+	Auth   string `json:"auth"`
+}
+
+// PushSubscriptionInput is the body of POST /push/subscriptions (tech.md §11 v4). Standalone is a
+// pointer so a missing field is told apart from false.
+type PushSubscriptionInput struct {
+	Endpoint   string   `json:"endpoint"`
+	Keys       PushKeys `json:"keys"`
+	Standalone *bool    `json:"standalone"`
+}
+
 // HallObject is a table, bar seat or partition on a hall map (tech.md §11 HallObject).
 type HallObject struct {
 	ID       string     `json:"id"`
