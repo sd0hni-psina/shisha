@@ -1,0 +1,52 @@
+.bar {
+  display: flex;
+  flex: none;
+  min-height: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid var(--line);
+  background: var(--surf);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp1);
+  flex: 1;
+  height: var(--tabbar);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mu);
+  font-size: var(--fs12);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.active {
+  color: var(--tx);
+}
+
+.active svg {
+  color: var(--ac);
+}
+
+.count {
+  position: absolute;
+  top: var(--sp3);
+  left: calc(50% + var(--sp4));
+  display: grid;
+  place-items: center;
+  min-width: var(--cnt);
+  height: var(--cnt);
+  padding: 0 var(--sp2);
+  border-radius: var(--rp);
+  background: var(--re);
+  color: var(--reink);
+  font-size: var(--fs11);
+  font-style: normal;
+  font-weight: 700;
+}
