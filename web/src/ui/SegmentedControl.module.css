@@ -1,0 +1,31 @@
+.group {
+  display: inline-flex;
+  gap: var(--sp1);
+  padding: var(--sp1);
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+  background: var(--surf2);
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp3);
+  min-height: calc(var(--h-sm) - var(--sp3));
+  padding: var(--sp3) var(--sp7);
+  border: 0;
+  border-radius: calc(var(--rs) - var(--sp1));
+  background: transparent;
+  color: var(--mu);
+  font-size: var(--fs13);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.on {
+  background: var(--ac);
+  color: var(--acink);
+}

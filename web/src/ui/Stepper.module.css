@@ -1,0 +1,56 @@
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp4);
+}
+
+.label {
+  color: var(--mu);
+  font-size: var(--fs13);
+  font-weight: 600;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp3);
+}
+
+.button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--sp10) + var(--sp3));
+  height: calc(var(--sp10) + var(--sp3));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+  background: var(--surf2);
+  color: var(--tx);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* 30px drawn, --target touched. */
+.button::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: var(--target);
+  height: var(--target);
+  transform: translate(-50%, -50%);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.value {
+  min-width: calc(var(--sp10) + var(--sp5));
+  font-family: var(--fm);
+  font-size: var(--fs15);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
