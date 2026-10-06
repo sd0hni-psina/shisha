@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
-import { getMe } from '../api/endpoints';
-import type { Me } from '../api/types';
+import { getMe, patchMe } from '../api/endpoints';
+import type { Me, Theme } from '../api/types';
 
 export type MeStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -10,12 +10,18 @@ type MeState = {
   me: Me | null;
   error: Error | null;
   load: () => Promise<void>;
+  /** PATCH /me with the new theme, shown at once and taken back if the server refuses. */
+  setTheme: (theme: Theme) => Promise<void>;
+  /** Forgets the member: another login must not see the previous one. */
+  reset: () => void;
 };
 
 let inFlight: Promise<void> | null = null;
 
+const toError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
+
 /** GET /me for the current session. Concurrent load() calls share one request. */
-export const useMeStore = create<MeState>((set) => ({
+export const useMeStore = create<MeState>((set, get) => ({
   status: 'idle',
   me: null,
   error: null,
@@ -26,10 +32,31 @@ export const useMeStore = create<MeState>((set) => ({
     set({ status: 'loading', error: null });
     inFlight = getMe()
       .then((me) => set({ status: 'ready', me, error: null }))
-      .catch((err: unknown) => set({ status: 'error', error: err instanceof Error ? err : new Error(String(err)) }))
+      .catch((err: unknown) => set({ status: 'error', error: toError(err) }))
       .finally(() => {
         inFlight = null;
       });
     return inFlight;
   },
+  setTheme: async (theme) => {
+    const before = get().me;
+    if (before === null || before.staff.theme === theme) {
+      return;
+    }
+    set({ me: { ...before, staff: { ...before.staff, theme } } });
+    try {
+      const staff = await patchMe({ theme });
+      const current = get().me;
+      if (current !== null && current.staff.id === staff.id) {
+        set({ me: { ...current, staff } });
+      }
+    } catch (err) {
+      const current = get().me;
+      if (current !== null && current.staff.id === before.staff.id) {
+        set({ me: { ...current, staff: { ...current.staff, theme: before.staff.theme } } });
+      }
+      throw toError(err);
+    }
+  },
+  reset: () => set({ status: 'idle', me: null, error: null }),
 }));

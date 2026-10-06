@@ -5,21 +5,38 @@ import { RouterProvider } from 'react-router';
 import './ui/fonts.css';
 import './ui/tokens.css';
 
-import { setAccessToken } from './api/client';
 import { UpdatePrompt } from './features/update/UpdatePrompt';
 import { useUpdateStore } from './features/update/updateStore';
+import { listenForInstallPrompt } from './push/install';
 import { registerServiceWorker } from './push/registration';
+import { enablePush } from './push/sync';
 import { router } from './routes';
+import { useMeStore } from './store/me';
+import { keepSessionFresh, pushApi, useSessionStore } from './store/session';
 import { applyTheme } from './ui';
-import { readStoredTheme } from './ui/theme';
+import { currentTheme, readStoredTheme, storeTheme } from './ui/theme';
 
 applyTheme(readStoredTheme());
 
-// Until slice 1 brings the login, the dev build takes a token from `make token` (tech.md §14 v3).
-// The production bundle never reads it: import.meta.env.DEV is false there.
-if (import.meta.env.DEV && import.meta.env.VITE_DEV_ACCESS_TOKEN) {
-  setAccessToken(import.meta.env.VITE_DEV_ACCESS_TOKEN);
-}
+// staff.theme wins once GET /me answers, and is kept on the device for the next launch (tech.md §12 v4).
+useMeStore.subscribe((state) => {
+  const theme = state.me?.staff.theme;
+  if (theme !== undefined && theme !== currentTheme()) {
+    applyTheme(theme);
+    storeTheme(theme);
+  }
+});
+
+// A new session renews the push subscription without asking, so the server binds it to this session.
+useSessionStore.subscribe((state, prev) => {
+  if (state.status === 'authenticated' && prev.status !== 'authenticated') {
+    void enablePush(pushApi, { prompt: false });
+  }
+});
+
+listenForInstallPrompt();
+keepSessionFresh();
+void useSessionStore.getState().start();
 
 registerServiceWorker({ onUpdateReady: () => useUpdateStore.getState().announce() }).catch((err: unknown) => {
   // The app works without a service worker, only offline start and push are lost.

@@ -27,6 +27,15 @@ export function readStoredTheme(): Theme | null {
   }
 }
 
+/** Remembers the choice on this device, so the next launch paints it before GET /me answers. */
+export function storeTheme(theme: Theme): void {
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, theme);
+  } catch {
+    // Private mode: the theme still applies for this launch and comes back from staff.theme next time.
+  }
+}
+
 /** The explicit choice currently applied, or null while the system theme is followed. */
 export function currentTheme(root: HTMLElement = document.documentElement): Theme | null {
   const value = root.getAttribute('data-theme');
