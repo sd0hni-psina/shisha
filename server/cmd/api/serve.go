@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"shisha/server/internal/account"
 	"shisha/server/internal/auth"
 	"shisha/server/internal/config"
 	"shisha/server/internal/hookah"
@@ -111,11 +112,24 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 
 	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, time.Now)
 	venueSvc := venue.NewService(pool, venueRepo, time.Now)
+	accountSvc := account.NewService(account.Config{
+		Pool:       pool,
+		Accounts:   account.NewRepository(),
+		StaffRepo:  staffRepo,
+		Staff:      staffSvc,
+		VenueRepo:  venueRepo,
+		Venues:     venueSvc,
+		Hasher:     auth.NewPasswordHasher(auth.DefaultPasswordIterations),
+		Issuer:     issuer,
+		RefreshTTL: a.cfg.RefreshTTL,
+		Clock:      time.Now,
+	})
 	hookahSvc := hookah.NewService(pool, hookahRepo, layoutRepo, venueRepo)
 	guard := auth.Guard(issuer, time.Now, staffSvc)
 	hub := realtime.NewHub(time.Now, a.logger)
 
 	registrars := []httpx.Registrar{
+		account.NewHandler(accountSvc, cookies),
 		staff.NewHandler(staffSvc, guard, cookies),
 		venue.NewHandler(venueSvc, guard),
 		push.NewHandler(a.cfg.VAPIDPublicKey),
