@@ -109,6 +109,10 @@ func details(err error) map[string]any {
 	if errors.As(err, &pe) {
 		return map[string]any{"reason": pe.Reason}
 	}
+	var oe *domain.OccupiedError
+	if errors.As(err, &oe) {
+		return map[string]any{"table_id": oe.TableID}
+	}
 	return nil
 }
 

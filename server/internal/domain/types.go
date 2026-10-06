@@ -323,16 +323,20 @@ type ServiceEvent struct {
 
 // Hookah is a hookah with its full event list (tech.md §11 Hookah).
 type Hookah struct {
-	ID            string         `json:"id"`
-	ObjectID      string         `json:"object_id"`
-	HallID        string         `json:"hall_id"`
-	State         HookahState    `json:"state"`
-	StartedAt     time.Time      `json:"started_at"`
-	ExpiresAt     time.Time      `json:"expires_at"`
-	FinishedAt    *time.Time     `json:"finished_at"`
-	StartedBy     string         `json:"started_by"`
-	StartedByName string         `json:"started_by_name"`
-	Status        Status         `json:"status"`
+	ID            string      `json:"id"`
+	ObjectID      string      `json:"object_id"`
+	HallID        string      `json:"hall_id"`
+	State         HookahState `json:"state"`
+	StartedAt     time.Time   `json:"started_at"`
+	ExpiresAt     time.Time   `json:"expires_at"`
+	FinishedAt    *time.Time  `json:"finished_at"`
+	StartedBy     string      `json:"started_by"`
+	StartedByName string      `json:"started_by_name"`
+	Status        Status      `json:"status"`
+	// WarnBeforeSec and GraceSec repeat the hookah's plan_snapshot (tech.md §11 v6): the client
+	// recomputes the status between messages with the plan the hookah runs on.
+	WarnBeforeSec int            `json:"warn_before_sec"`
+	GraceSec      int            `json:"grace_sec"`
 	Events        []ServiceEvent `json:"events"`
 }
 

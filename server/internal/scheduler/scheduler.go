@@ -118,7 +118,7 @@ func (s *Scheduler) fireDue(ctx context.Context, tx pgx.Tx, now time.Time, res *
 			HookahID:    live.Hookah.ID,
 			ObjectID:    live.Hookah.ObjectID,
 			ObjectLabel: live.ObjectLabel,
-			Status:      domain.HookahStatus(live.Hookah, live.Plan, now),
+			Status:      domain.HookahStatus(live.Hookah, now),
 		}})
 	}
 	res.Due += len(fired)
@@ -140,7 +140,7 @@ func (s *Scheduler) markMissed(ctx context.Context, tx pgx.Tx, now time.Time, re
 			EventID:  ref.EventID,
 			HookahID: live.Hookah.ID,
 			ObjectID: live.Hookah.ObjectID,
-			Status:   domain.HookahStatus(live.Hookah, live.Plan, now),
+			Status:   domain.HookahStatus(live.Hookah, now),
 		}})
 	}
 	res.Missed += len(missed)
@@ -161,7 +161,7 @@ func (s *Scheduler) expire(ctx context.Context, tx pgx.Tx, now time.Time, res *T
 		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeHookahExpired, realtime.HookahExpiredData{
 			HookahID: live.Hookah.ID,
 			ObjectID: live.Hookah.ObjectID,
-			Status:   domain.HookahStatus(live.Hookah, live.Plan, now),
+			Status:   domain.HookahStatus(live.Hookah, now),
 		}})
 	}
 	res.Expired += len(ids)

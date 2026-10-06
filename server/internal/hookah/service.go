@@ -51,7 +51,7 @@ func (s *Service) HallState(ctx context.Context, venueID, hallID string, now tim
 		hookahs := make([]domain.Hookah, 0, len(live))
 		for _, l := range live {
 			h := l.Hookah
-			h.Status = domain.HookahStatus(h, l.Plan, now)
+			h.Status = domain.HookahStatus(h, now)
 			hookahs = append(hookahs, h)
 		}
 		state = domain.HallState{ServerTime: now.UTC(), Hall: hall, Plan: plan, Objects: objects, Hookahs: hookahs}

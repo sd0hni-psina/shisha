@@ -49,6 +49,7 @@ func scanLive(row interface{ Scan(dest ...any) error }) (Live, error) {
 	if err := json.Unmarshal(plan, &l.Plan); err != nil {
 		return Live{}, fmt.Errorf("decode plan snapshot of %s: %w", h.ID, err)
 	}
+	l.Hookah = l.Hookah.WithPlan(l.Plan)
 	return l, nil
 }
 
