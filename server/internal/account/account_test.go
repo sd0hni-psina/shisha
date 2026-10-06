@@ -129,7 +129,9 @@ func TestRegisterErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := post(t, h, "/api/v1/auth/register", tc.body, "")
 			body := apitest.RequireError(t, rec, http.StatusBadRequest, "validation_failed")
-			require.Equal(t, tc.wantWhy, body.Error.Details["fields"].(map[string]any)[tc.wantField])
+			fields, ok := body.Error.Details["fields"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tc.wantWhy, fields[tc.wantField])
 			require.Nil(t, apitest.RefreshCookie(rec))
 		})
 	}

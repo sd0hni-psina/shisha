@@ -142,7 +142,8 @@ func Do(t *testing.T, h http.Handler, r Request) *httptest.ResponseRecorder {
 		req.Header.Set("Authorization", "Bearer "+r.Token)
 	}
 	if r.Cookie != "" {
-		req.AddCookie(&http.Cookie{Name: auth.RefreshCookieName, Value: r.Cookie})
+		// A request cookie carries only name and value; the flags belong to Set-Cookie.
+		req.AddCookie(&http.Cookie{Name: auth.RefreshCookieName, Value: r.Cookie}) //nolint:gosec // request side, see above
 	}
 	if r.Agent != "" {
 		req.Header.Set("User-Agent", r.Agent)

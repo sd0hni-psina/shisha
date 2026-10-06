@@ -234,6 +234,7 @@ CLAUDE.md
   internal/staff/                 плюс вход мастера по коду, PATCH /me, проверка сессии для guard
   internal/venue/                 плюс service.go и handler.go: создание заведения, ротация кода
   internal/push/service.go        подписка и отписка устройства
+  internal/apitest/               API-тесты: сид, настоящие сессии и токены, управляемые часы
 /web
   src/api/token.ts                срок действия access-токена из клейма exp
   src/store/session.ts            сессия: автологин по cookie, вход, выход, обновление токена

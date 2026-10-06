@@ -15,7 +15,7 @@ import (
 const DefaultPasswordIterations = 600_000
 
 const (
-	passwordScheme  = "pbkdf2-sha256"
+	passwordScheme  = "pbkdf2-sha256" //nolint:gosec // an algorithm name, not a credential
 	passwordSaltLen = 16
 	passwordKeyLen  = 32
 	// A stored count above this is corrupt data, not a hash worth spending minutes on.
