@@ -811,6 +811,8 @@ POST   /service-events/{event_id}/confirm  → ServiceEvent
 
 Ключи VAPID держим в env, публичный отдаём эндпоинтом `/push/vapid-key`. В dev и тестах провайдер `fake`, он пишет в `push_deliveries` и в лог, реальные ключи не нужны.
 
+Уточнение v3: заголовок уведомления — «Стол <label>» для стола, «Барное место <label>» для барного места. Тестовый пуш `api pushtest` ведёт `deep_link` на `/settings/profile`: экранов зала до слайса 3 нет.
+
 ---
 
 ## 11. Общие типы
@@ -1137,6 +1139,8 @@ timer.example.kz {
 - Service worker не обрабатывает `/api` (network-only), как требуют раздел 12 и `CLAUDE.md`. Network-first из раздела 3 не применяется.
 - До слайса 1 доступ к `/me` и WS даёт dev-токен. `make token` вызывает `api devtoken`, та выпускает JWT мастеру из сида и отказывает при `APP_ENV=prod`. Клиент читает переменную `VITE_DEV_ACCESS_TOKEN` только в dev-сборке Vite.
 - `api pushtest` отправляет тестовый пуш на подписку из JSON (`PushSubscription.toJSON()`) через текущий `PUSH_PROVIDER`. Реальная доставка требует `PUSH_PROVIDER=webpush` и ключей VAPID и идёт только с тестового VPS.
+- `docker-compose.yml` читает `POSTGRES_PASSWORD` (по умолчанию `hookah` для локальной машины), на VPS пароль задаётся в `.env`. Переменная нужна только compose, приложение её не читает.
+- Caddy монтирует `./web` в `/srv/site` и раздаёт `/srv/site/dist`: деплой подменяет `dist` одним переименованием, а bind mount самого `dist` продолжал бы смотреть в старый каталог.
 
 ### Миграции
 
