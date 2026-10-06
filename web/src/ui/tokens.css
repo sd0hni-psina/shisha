@@ -1,0 +1,172 @@
+/* Design tokens of the "Дым" direction (tech.md §12). This file is the only place that holds color
+   and size literals; components read them through var(). main.tsx imports fonts.css and then
+   this file, once, for the whole app.
+
+   Theme resolution: dark by default, light when the master picks it (data-theme on <html>, see
+   theme.ts), and prefers-color-scheme only while nothing is picked. */
+
+:root {
+  color-scheme: dark;
+
+  /* Palette, dark theme */
+  --bg: #0b0d12;
+  --surf: #12151c;
+  --surf2: #191d27;
+  --line: #262b38;
+  --tx: #eef1f7;
+  --mu: #8c95a8;
+  --ac: #8b9bff;
+  --acink: #0b0d12;
+  --gr: #4fd1a5;
+  --ye: #f2c94c;
+  --re: #ff6b81;
+  --reink: #12040a;
+  --field: #090b0f;
+  --wall: #3a4256;
+  --tfree: #12151c;
+  --tline: #303749;
+  --scrim: rgb(0 0 0 / 0.6);
+
+  /* Shape and type */
+  --r: 10px;
+  --rs: 8px;
+  --rp: 999px;
+  --fu: 'Onest', system-ui, sans-serif;
+  --fm: 'IBM Plex Mono', ui-monospace, monospace;
+  --lh: 1.25;
+
+  /* Spacing */
+  --sp1: 2px;
+  --sp2: 4px;
+  --sp3: 6px;
+  --sp4: 8px;
+  --sp5: 10px;
+  --sp6: 12px;
+  --sp7: 14px;
+  --sp8: 16px;
+  --sp9: 18px;
+  --sp10: 24px;
+
+  /* Font sizes */
+  --fs10: 10px;
+  --fs11: 11px;
+  --fs12: 12px;
+  --fs13: 13px;
+  --fs14: 14px;
+  --fs15: 15px;
+  --fs16: 16px;
+  --fs17: 17px;
+  --fs18: 18px;
+  --fs20: 20px;
+  --fs44: 44px;
+
+  /* Component sizes */
+  --h-lg: 52px;
+  --h-md: 46px;
+  --h-sm: 38px;
+  --ib: 44px;
+  --tabbar: 64px;
+  --cnt: 18px;
+  --task-w: 236px;
+  --task-h: 112px;
+  --ring: 196px;
+  --ring-w: 12px;
+  --label-min: 12px;
+  --target: 44px;
+}
+
+/* Status colors differ per theme on purpose: dark-theme yellow and green do not read on a light
+   background (tech.md §12). */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f9;
+  --surf: #ffffff;
+  --surf2: #ebedf4;
+  --line: #dadee8;
+  --tx: #14161c;
+  --mu: #5b6478;
+  --ac: #4353e0;
+  --acink: #ffffff;
+  --gr: #148f68;
+  --ye: #9c7200;
+  --re: #d0304f;
+  --reink: #ffffff;
+  --field: #fbfbfd;
+  --wall: #b6bccb;
+  --tfree: #ffffff;
+  --tline: #c7ccda;
+  --scrim: rgb(20 22 28 / 0.32);
+}
+
+/* The system theme applies only while the master has not picked one: an explicit
+   data-theme="dark" must win over a light system setting. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #f4f5f9;
+    --surf: #ffffff;
+    --surf2: #ebedf4;
+    --line: #dadee8;
+    --tx: #14161c;
+    --mu: #5b6478;
+    --ac: #4353e0;
+    --acink: #ffffff;
+    --gr: #148f68;
+    --ye: #9c7200;
+    --re: #d0304f;
+    --reink: #ffffff;
+    --field: #fbfbfd;
+    --wall: #b6bccb;
+    --tfree: #ffffff;
+    --tline: #c7ccda;
+    --scrim: rgb(20 22 28 / 0.32);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+  color: var(--tx);
+  font-family: var(--fu);
+  font-size: var(--fs16);
+  line-height: var(--lh);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* The master taps fast in a dark hall; the grey iOS flash reads as a stuck press. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--tx);
+  font-family: var(--fu);
+  font-size: var(--fs16);
+  line-height: var(--lh);
+  overscroll-behavior-y: none;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
