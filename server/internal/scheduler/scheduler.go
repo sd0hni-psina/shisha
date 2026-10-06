@@ -1,0 +1,178 @@
+// Package scheduler runs the tick of tech.md §7: due events fire, unconfirmed ones turn missed,
+// hookahs past their lifetime expire. Every step is idempotent through the state it changes.
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"shisha/server/internal/domain"
+	"shisha/server/internal/hookah"
+	"shisha/server/internal/realtime"
+	"shisha/server/internal/store"
+)
+
+// dueBatch is the limit of query 1 in tech.md §7.
+const dueBatch = 200
+
+// Enqueuer queues push deliveries; push.Repository implements it.
+type Enqueuer interface {
+	EnqueueForEvent(ctx context.Context, q store.Querier, eventID, venueID string, attempt int) (int, error)
+}
+
+type Config struct {
+	Pool    *pgxpool.Pool
+	Hookahs *hookah.Repository
+	Push    Enqueuer
+	Bus     realtime.Broadcaster
+	Clock   func() time.Time
+	Tick    time.Duration
+	Logger  *slog.Logger
+}
+
+type Scheduler struct {
+	cfg Config
+}
+
+func New(cfg Config) *Scheduler { return &Scheduler{cfg: cfg} }
+
+// TickResult counts what one tick changed.
+type TickResult struct {
+	Due, Missed, Expired, Queued int
+}
+
+// event is one WS message to publish once the transaction that produced it has committed.
+type event struct {
+	venueID, hallID, eventType string
+	data                       any
+}
+
+func (s *Scheduler) Run(ctx context.Context) error {
+	t := time.NewTicker(s.cfg.Tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+			res, err := s.Tick(ctx, s.cfg.Clock())
+			if err != nil {
+				s.cfg.Logger.Error("scheduler tick failed", "err", err)
+				continue
+			}
+			// Logged on every tick, empty ones included (slice 0 checklist): the log shows the loop is alive.
+			s.cfg.Logger.Debug("scheduler tick", "due", res.Due, "missed", res.Missed, "expired", res.Expired, "queued_pushes", res.Queued)
+		}
+	}
+}
+
+// Tick runs the three queries at now. Each runs in its own transaction and publishes only after commit,
+// so a client never sees a change that a rollback undid.
+func (s *Scheduler) Tick(ctx context.Context, now time.Time) (TickResult, error) {
+	var res TickResult
+	steps := []func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error){s.fireDue, s.markMissed, s.expire}
+	for _, step := range steps {
+		var events []event
+		err := store.WithTx(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
+			var err error
+			events, err = step(ctx, tx, now, &res)
+			return err
+		})
+		if err != nil {
+			return res, fmt.Errorf("scheduler tick: %w", err)
+		}
+		for _, e := range events {
+			s.cfg.Bus.Publish(e.venueID, e.hallID, e.eventType, e.data)
+		}
+	}
+	return res, nil
+}
+
+func (s *Scheduler) fireDue(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
+	fired, err := s.cfg.Hookahs.FireDue(ctx, tx, now, dueBatch)
+	if err != nil {
+		return nil, err
+	}
+	var events []event
+	for _, ref := range fired {
+		live, err := s.cfg.Hookahs.Get(ctx, tx, ref.HookahID)
+		if err != nil {
+			return nil, err
+		}
+		queued, err := s.cfg.Push.EnqueueForEvent(ctx, tx, ref.EventID, live.VenueID, 1)
+		if err != nil {
+			return nil, err
+		}
+		res.Queued += queued
+		ev, ok := findEvent(live.Hookah, ref.EventID)
+		if !ok {
+			return nil, fmt.Errorf("fired event %s missing from hookah %s", ref.EventID, ref.HookahID)
+		}
+		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeServiceDue, realtime.ServiceDueData{
+			Event:       ev,
+			HookahID:    live.Hookah.ID,
+			ObjectID:    live.Hookah.ObjectID,
+			ObjectLabel: live.ObjectLabel,
+			Status:      domain.HookahStatus(live.Hookah, live.Plan, now),
+		}})
+	}
+	res.Due += len(fired)
+	return events, nil
+}
+
+func (s *Scheduler) markMissed(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
+	missed, err := s.cfg.Hookahs.MarkMissed(ctx, tx, now)
+	if err != nil {
+		return nil, err
+	}
+	var events []event
+	for _, ref := range missed {
+		live, err := s.cfg.Hookahs.Get(ctx, tx, ref.HookahID)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeServiceMissed, realtime.ServiceMissedData{
+			EventID:  ref.EventID,
+			HookahID: live.Hookah.ID,
+			ObjectID: live.Hookah.ObjectID,
+			Status:   domain.HookahStatus(live.Hookah, live.Plan, now),
+		}})
+	}
+	res.Missed += len(missed)
+	return events, nil
+}
+
+func (s *Scheduler) expire(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
+	ids, err := s.cfg.Hookahs.ExpireHookahs(ctx, tx, now)
+	if err != nil {
+		return nil, err
+	}
+	var events []event
+	for _, id := range ids {
+		live, err := s.cfg.Hookahs.Get(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeHookahExpired, realtime.HookahExpiredData{
+			HookahID: live.Hookah.ID,
+			ObjectID: live.Hookah.ObjectID,
+			Status:   domain.HookahStatus(live.Hookah, live.Plan, now),
+		}})
+	}
+	res.Expired += len(ids)
+	return events, nil
+}
+
+func findEvent(h domain.Hookah, id string) (domain.ServiceEvent, bool) {
+	for _, e := range h.Events {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return domain.ServiceEvent{}, false
+}
