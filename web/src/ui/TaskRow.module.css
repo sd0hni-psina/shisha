@@ -52,3 +52,8 @@
     font-size: var(--fs14);
   }
 }
+
+.clickable {
+  cursor: pointer;
+  touch-action: manipulation;
+}

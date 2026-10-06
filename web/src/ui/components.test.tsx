@@ -18,6 +18,7 @@ import { Sheet } from './Sheet';
 import { Stepper } from './Stepper';
 import { TabBar } from './TabBar';
 import { TaskCard } from './TaskCard';
+import { TaskRow } from './TaskRow';
 import { Toast } from './Toast';
 import { ToolButton } from './ToolButton';
 
@@ -105,6 +106,39 @@ describe('TaskCard', () => {
     );
     expect(screen.getByText('Ерлан')).toBeTruthy();
     expect(screen.queryByRole('button', { name: ru.ui.claim })).toBeNull();
+  });
+});
+
+describe('TaskCard and TaskRow as tap targets (v6)', () => {
+  it('opens the object on a card tap or Enter, while the claim button only claims', () => {
+    const onClick = vi.fn();
+    const onClaim = vi.fn();
+    render(<TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" onClaim={onClaim} onClick={onClick} />);
+    const card = screen.getByRole('button', { name: /Стол 4/ });
+    fireEvent.click(card);
+    fireEvent.keyDown(card, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: ru.ui.claim }));
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClaim).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays a plain card and a plain row without onClick', () => {
+    render(
+      <>
+        <TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" />
+        <TaskRow objectLabel="Стол 9" title="Стряхните угли" timeText="01:30" tone="yellow" />
+      </>,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('makes the whole row one target', () => {
+    const onClick = vi.fn();
+    render(<TaskRow objectLabel="Стол 9" title="Стряхните угли" timeText="01:30" tone="yellow" onClick={onClick} />);
+    const row = screen.getByRole('button', { name: /Стол 9/ });
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: ' ' });
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -316,6 +350,23 @@ describe('HallMap', () => {
     fireEvent.click(screen.getByRole('button', { name: `7, ${ru.ui.status.green}` }));
     fireEvent.click(screen.getByRole('button', { name: ru.map.partition }));
     expect(onTap.mock.calls).toEqual([['t7'], ['w1']]);
+  });
+
+  it('hands each object its caption and keeps the name for screen readers', () => {
+    const { container } = render(
+      <MapContext.Provider value={{ unitPx: 4, warnIds: new Set() }}>
+        <svg>
+          <ObjectShape object={obj({ id: 't7', w: 12, h: 8 })} status="green" badge="18м" />
+        </svg>
+      </MapContext.Provider>,
+    );
+    expect(container.textContent).toContain('18м');
+    cleanup();
+    // A big table on a small field: wide enough on any test viewport for the caption to show.
+    const big = [obj({ id: 't7', x: 0, y: 0, w: 40, h: 30 })];
+    const map = render(<HallMap objects={big} statuses={{ t7: 'green' }} badges={{ t7: '18м' }} fieldW={40} fieldH={40} fit onObjectTap={() => undefined} />);
+    expect(screen.getByRole('button', { name: `7, ${ru.ui.status.green}` }).textContent).toContain('18м');
+    map.unmount();
   });
 
   it('opens an object from the keyboard', () => {
