@@ -31,8 +31,10 @@ seed: ## Fill an empty database with the mockup data
 seed-reset: ## Wipe and refill the database with the mockup data
 	cd server && go run ./cmd/api seed -reset
 
-token: ## Print a dev access token, STAFF=<name|id> picks the staff member
-	cd server && go run ./cmd/api devtoken -staff "$(STAFF)"
+token: ## Write a dev access token for STAFF (default Ерлан) into web/.env.development.local
+	@cd server && T=$$(go run ./cmd/api devtoken -staff "$(STAFF)") && \
+		printf 'VITE_DEV_ACCESS_TOKEN=%s\n' "$$T" > ../web/.env.development.local && \
+		echo "token for $(STAFF) written to web/.env.development.local, restart make web"
 
 api: ## Run the API server on the host
 	cd server && go run ./cmd/api

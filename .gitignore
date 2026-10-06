@@ -6,8 +6,9 @@ web/dist/
 dev-dist/
 server/bin/
 
-# Local secrets
+# Local secrets, including the dev token that `make token` writes for Vite
 .env
+*.local
 
 # Test and coverage artifacts
 test-results/
