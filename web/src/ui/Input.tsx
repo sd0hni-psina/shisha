@@ -9,9 +9,13 @@ export type InputProps = {
   label?: string;
   error?: string;
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode'];
+  // v4: a password field hides its characters, and autocomplete lets the password manager fill the form.
+  type?: 'text' | 'email' | 'password';
+  autoComplete?: string;
+  maxLength?: number;
 };
 
-export function Input({ value, onChange, label, error, inputMode }: InputProps) {
+export function Input({ value, onChange, label, error, inputMode, type = 'text', autoComplete, maxLength }: InputProps) {
   const id = useId();
   const errorId = `${id}-error`;
   return (
@@ -24,9 +28,12 @@ export function Input({ value, onChange, label, error, inputMode }: InputProps) 
       <input
         id={id}
         className={cx(styles.input, error !== undefined && styles.invalid)}
+        type={type}
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         inputMode={inputMode}
+        autoComplete={autoComplete}
+        maxLength={maxLength}
         aria-invalid={error !== undefined || undefined}
         aria-describedby={error !== undefined ? errorId : undefined}
       />
