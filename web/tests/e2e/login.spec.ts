@@ -30,8 +30,15 @@ async function joinAs(page: Page, name: string, hall = 'Зал у окна'): Pr
   await page.getByRole('button', { name: ru.join.enter, exact: true }).click();
   await expect(page.getByRole('heading', { name: ru.join.hallTitle })).toBeVisible();
   await page.getByRole('button', { name: new RegExp(hall) }).click();
-  await expect(page).toHaveURL(/\/settings\/profile$/);
+  // tech.md §12 v5: "/" opens the picked hall; the profile is one tap away.
+  await expect(page).toHaveURL(/\/hall\/[0-9a-f-]+$/);
+  await openProfile(page);
   await expect(page.getByText(name)).toBeVisible();
+}
+
+async function openProfile(page: Page): Promise<void> {
+  await page.getByRole('button', { name: ru.hall.profile }).click();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
 }
 
 test.describe('in a browser tab', () => {
@@ -112,7 +119,8 @@ test.describe('in the installed app', () => {
 
     await page.getByLabel(ru.account.password).fill(OWNER.password);
     await page.getByRole('button', { name: ru.account.login, exact: true }).click();
-    await expect(page).toHaveURL(/\/settings\/profile$/);
+    await expect(page).toHaveURL(/\/hall\/[0-9a-f-]+$/);
+    await openProfile(page);
     await expect(page.getByText(ru.profile.roles.owner).first()).toBeVisible();
     await expect(page.getByText(JOIN_CODE)).toBeVisible();
   });
