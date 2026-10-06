@@ -37,7 +37,8 @@ export function ConnectionPanel({ hallId }: { hallId: string }) {
   }, [hallId, startHall, stopHall]);
 
   const status = STATUS[connection];
-  const offset = (getOffsetMs() / 1000).toFixed(1);
+  // Round before formatting: toFixed turns -0.04 into "-0.0".
+  const offset = (Math.round(getOffsetMs() / 100) / 10 + 0).toFixed(1);
 
   return (
     <Card>
