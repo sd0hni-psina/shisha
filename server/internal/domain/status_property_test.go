@@ -57,6 +57,25 @@ func TestTableStatusOfAFinishedHookahIsAlwaysFree(t *testing.T) {
 	})
 }
 
+// The thresholds come from the hookah's own plan: the same due event is yellow under a long grace
+// and red under a short one.
+func TestHookahStatusUsesThePlanItRunsOn(t *testing.T) {
+	now := time.Date(2026, 9, 23, 18, 0, 0, 0, time.UTC)
+	h := domain.Hookah{State: domain.HookahActive, Events: []domain.ServiceEvent{
+		{State: domain.EventDue, DueAt: now.Add(-90 * time.Second)},
+	}}
+	long := domain.DefaultPlan()
+	long.GraceSec = 120
+	short := domain.DefaultPlan()
+	short.GraceSec = 60
+	if got := domain.HookahStatus(h, long, now); got != domain.StatusYellow {
+		t.Fatalf("grace 120: got %s, want yellow", got)
+	}
+	if got := domain.HookahStatus(h, short, now); got != domain.StatusRed {
+		t.Fatalf("grace 60: got %s, want red", got)
+	}
+}
+
 func TestTableStatusWithoutAHookahIsFree(t *testing.T) {
 	if got := domain.TableStatus(domain.StatusInput{Now: time.Now()}); got != domain.StatusFree {
 		t.Fatalf("empty object reported %s", got)
