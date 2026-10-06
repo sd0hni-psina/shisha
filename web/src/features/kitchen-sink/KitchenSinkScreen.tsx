@@ -30,6 +30,7 @@ import {
   TaskCard,
   TaskRow,
   Toast,
+  ToolButton,
   applyTheme,
   currentTheme,
   zoomFactor,
@@ -118,6 +119,7 @@ export default function KitchenSinkScreen() {
             <IconButton icon="settings" onClick={noop} ariaLabel="settings" />
             <IconButton icon="user" onClick={noop} ariaLabel="user active" active />
             <IconButton icon="back" onClick={noop} ariaLabel="back accent" accent />
+            <IconButton icon="undo" onClick={noop} ariaLabel="undo disabled" disabled />
           </div>
         </Section>
 
@@ -268,11 +270,22 @@ export default function KitchenSinkScreen() {
               selectedId={selected}
               warnIds={['table-12', 'table-13']}
               onObjectTap={setSelected}
+              onBackgroundTap={() => setSelected(undefined)}
               onObjectMove={(id, x, y) => setObjects((list) => list.map((o) => (o.id === id ? { ...o, x, y } : o)))}
+              onObjectResize={(id, r) => setObjects((list) => list.map((o) => (o.id === id ? { ...o, ...r } : o)))}
+              onObjectRotate={(id, rotation) => setObjects((list) => list.map((o) => (o.id === id ? { ...o, rotation } : o)))}
             />
             <span className={styles.chipCorner}>
               <Chip title={d.overlap} icon="alert" warn />
             </span>
+          </div>
+          <div className={styles.row}>
+            <ToolButton icon="cursor" title={d.toolSelect} onClick={noop} active />
+            <ToolButton icon="plus" title={d.toolTable} onClick={noop} />
+            <ToolButton icon="bar" title={d.toolBar} onClick={noop} />
+            <ToolButton icon="wall" title={d.toolWall} onClick={noop} />
+            <ToolButton icon="copy" title={d.toolCopy} onClick={noop} disabled />
+            <ToolButton icon="trash" title={d.toolDelete} onClick={noop} danger />
           </div>
         </Section>
 

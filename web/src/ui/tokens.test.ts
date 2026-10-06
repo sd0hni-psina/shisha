@@ -92,6 +92,10 @@ const SHARED: Record<string, string> = {
   '--ring-w': '12px',
   '--label-min': '12px',
   '--target': '44px',
+  // v5: the layout editor rail, its tool buttons and the inspector.
+  '--rail': '58px',
+  '--tool': '50px',
+  '--insp': '224px',
 };
 
 function normalize(value: string): string {

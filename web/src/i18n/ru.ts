@@ -45,6 +45,8 @@ export const ru = {
     partition: 'Перегородка',
     // Prefix of an overdue countdown, as in the mockup: "+02:10".
     overdueSign: '+',
+    // Angle bubble of the rotation handle in the layout editor.
+    degrees: (n: number) => `${n}°`,
   },
   // Dev-only /kitchen-sink: section names and demo data from the "Дым" mockup.
   kitchenSink: {
@@ -114,6 +116,12 @@ export const ru = {
       emptyMessage: 'Все кальяны в порядке. Новые задачи появятся здесь.',
       emptyAction: 'Открыть зал',
       erlan: 'Ерлан',
+      toolSelect: 'Выбор',
+      toolTable: 'Стол',
+      toolBar: 'Бар',
+      toolWall: 'Стена',
+      toolCopy: 'Дубль',
+      toolDelete: 'Удалить',
     },
   },
   // Entry route and the guards around the screens that need an installed app and a session.

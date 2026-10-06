@@ -26,6 +26,7 @@ export { TabBar, type TabBarProps, type TabItem } from './TabBar';
 export { TaskCard, type TaskCardProps } from './TaskCard';
 export { TaskRow, type TaskRowProps } from './TaskRow';
 export { Toast, type ToastProps } from './Toast';
+export { ToolButton, type ToolButtonProps } from './ToolButton';
 export { applyTheme, currentTheme } from './theme';
 export { STATUS_SHAPE, TONE_COLOR, statusTone, statusWord, type Tone } from './tokens';
 export { zoomFactor } from './mapGeometry';

@@ -27,3 +27,45 @@
 .object:focus-visible {
   outline: 2px solid var(--ac);
 }
+
+/* Editing overlay, tech.md §12 v5 */
+.guide {
+  stroke: var(--ac);
+  fill: none;
+  pointer-events: none;
+}
+
+.hit {
+  fill: transparent;
+  cursor: grab;
+}
+
+.selection {
+  pointer-events: none;
+}
+
+.frame {
+  fill: none;
+  stroke: var(--ac);
+}
+
+.handle {
+  fill: var(--bg);
+  stroke: var(--ac);
+}
+
+.rotateHandle {
+  fill: var(--ac);
+  stroke: var(--ac);
+}
+
+.bubble {
+  fill: var(--ac);
+}
+
+.bubbleText {
+  fill: var(--acink);
+  font-family: var(--fm);
+  font-weight: 700;
+  text-anchor: middle;
+}
