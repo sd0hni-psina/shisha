@@ -1,0 +1,77 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: 85dvh;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 640px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  background: var(--surf);
+  color: var(--tx);
+  outline: none;
+  animation: rise 160ms ease-out;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp4);
+  padding: var(--sp4) var(--sp4) 0 var(--sp8);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs18);
+  font-weight: 700;
+}
+
+.body {
+  overflow-y: auto;
+  padding: var(--sp4) var(--sp8) var(--sp8);
+  overscroll-behavior: contain;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp5);
+  padding: var(--sp6) var(--sp8) calc(var(--sp6) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+}
+
+/* Without a footer the body sits on the home indicator otherwise. */
+.panel > .body:last-child {
+  padding-bottom: calc(var(--sp8) + env(safe-area-inset-bottom, 0px));
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(16%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
