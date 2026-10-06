@@ -12,6 +12,21 @@ export function applyTheme(theme: Theme | null, root: HTMLElement = document.doc
   root.setAttribute('data-theme', theme);
 }
 
+const STORAGE_KEY = 'ui.theme';
+
+/**
+ * The theme saved on this device (tech.md §3: interface settings live in localStorage). Storage can
+ * be missing or throw in private mode; then the system theme applies.
+ */
+export function readStoredTheme(): Theme | null {
+  try {
+    const value = globalThis.localStorage?.getItem(STORAGE_KEY);
+    return value === 'dark' || value === 'light' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The explicit choice currently applied, or null while the system theme is followed. */
 export function currentTheme(root: HTMLElement = document.documentElement): Theme | null {
   const value = root.getAttribute('data-theme');
