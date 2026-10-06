@@ -29,6 +29,7 @@ func commands() map[string]command {
 		"migrate":  runMigrate,
 		"seed":     runSeed,
 		"devtoken": runDevToken,
+		"pushtest": runPushTest,
 	}
 }
 

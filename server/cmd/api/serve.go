@@ -6,14 +6,20 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"shisha/server/internal/auth"
+	"shisha/server/internal/config"
+	"shisha/server/internal/hookah"
 	"shisha/server/internal/httpx"
 	"shisha/server/internal/layout"
+	"shisha/server/internal/push"
+	"shisha/server/internal/realtime"
+	"shisha/server/internal/scheduler"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/store"
 	"shisha/server/internal/venue"
@@ -100,16 +106,61 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	staffRepo := staff.NewRepository()
 	venueRepo := venue.NewRepository()
 	layoutRepo := layout.NewRepository()
+	hookahRepo := hookah.NewRepository()
+	pushRepo := push.NewRepository()
+
 	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo)
+	hookahSvc := hookah.NewService(pool, hookahRepo, layoutRepo, venueRepo)
+	hub := realtime.NewHub(time.Now, a.logger)
 
 	registrars := []httpx.Registrar{
 		staff.NewHandler(staffSvc, guard),
+		push.NewHandler(a.cfg.VAPIDPublicKey),
+		realtime.NewHandler(realtime.HandlerConfig{
+			Hub:            hub,
+			Issuer:         issuer,
+			Snapshotter:    hookahSvc,
+			Staff:          staffSvc,
+			Clock:          time.Now,
+			Logger:         a.logger,
+			AllowedOrigins: originHosts(a.cfg.PublicOrigin),
+			AnyOrigin:      !a.cfg.IsProd(),
+		}),
 	}
-	var runners []runner
+
+	sched := scheduler.New(scheduler.Config{
+		Pool: pool, Hookahs: hookahRepo, Push: pushRepo, Bus: hub,
+		Clock: time.Now, Tick: a.cfg.SchedulerTick, Logger: a.logger,
+	})
+	worker := push.NewWorker(push.WorkerConfig{
+		Pool: pool, Repo: pushRepo, Sender: newSender(a),
+		Clock: time.Now, Tick: a.cfg.PushTick, Logger: a.logger,
+	})
+	runners := []runner{
+		{name: "scheduler", run: sched.Run},
+		{name: "push worker", run: worker.Run},
+	}
 
 	return httpx.NewRouter(httpx.RouterConfig{
 		Logger:     a.logger,
 		Pinger:     pool,
 		Registrars: registrars,
 	}), runners
+}
+
+// newSender picks the push provider: fake everywhere except where real VAPID keys are configured.
+func newSender(a app) push.Sender {
+	if a.cfg.PushProvider == config.PushWebPush {
+		return push.NewWebPushSender(a.cfg.VAPIDPublicKey, a.cfg.VAPIDPrivateKey, a.cfg.VAPIDSubject, a.logger)
+	}
+	return push.NewFakeSender(a.logger)
+}
+
+// originHosts turns PUBLIC_ORIGIN into the host pattern the WS origin check accepts.
+func originHosts(publicOrigin string) []string {
+	u, err := url.Parse(publicOrigin)
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	return []string{u.Host}
 }
