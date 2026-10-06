@@ -1,0 +1,227 @@
+package realtime_test
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/stretchr/testify/require"
+
+	"shisha/server/internal/auth"
+	"shisha/server/internal/domain"
+	"shisha/server/internal/httpx"
+	"shisha/server/internal/realtime"
+)
+
+var testSecret = []byte("test-secret-test-secret-test-sec")
+
+// hallsSnap knows two halls of the venue; any other hall is not found.
+type hallsSnap struct{}
+
+func (hallsSnap) HallState(_ context.Context, venueID, hallID string, now time.Time) (domain.HallState, error) {
+	if venueID != venue || (hallID != hallA && hallID != hallB) {
+		return domain.HallState{}, domain.ErrNotFound
+	}
+	return domain.HallState{ServerTime: now, Hall: domain.Hall{ID: hallID, VenueID: venueID}}, nil
+}
+
+type namesDir struct{}
+
+func (namesDir) DisplayName(_ context.Context, _, staffID string) (string, error) {
+	return "name-" + staffID, nil
+}
+
+type wsServer struct {
+	url    string
+	issuer *auth.Issuer
+}
+
+func startServer(t *testing.T, pingTimeout time.Duration) wsServer {
+	t.Helper()
+	clock := func() time.Time { return time.Now().UTC() }
+	logger := slog.New(slog.DiscardHandler)
+	issuer := auth.NewIssuer(testSecret, time.Hour)
+	h := realtime.NewHandler(realtime.HandlerConfig{
+		Hub:         realtime.NewHub(clock, logger),
+		Issuer:      issuer,
+		Snapshotter: hallsSnap{},
+		Staff:       namesDir{},
+		Clock:       clock,
+		Logger:      logger,
+		AnyOrigin:   true,
+		PingTimeout: pingTimeout,
+	})
+	srv := httptest.NewServer(httpx.NewRouter(httpx.RouterConfig{Logger: logger, Pinger: okPinger{}, Registrars: []httpx.Registrar{h}}))
+	t.Cleanup(srv.Close)
+	return wsServer{url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/ws", issuer: issuer}
+}
+
+type okPinger struct{}
+
+func (okPinger) Ping(context.Context) error { return nil }
+
+func (s wsServer) dial(t *testing.T, staffID string) *websocket.Conn {
+	t.Helper()
+	token, err := s.issuer.Issue(auth.Claims{StaffID: staffID, VenueID: venue, Role: domain.RoleMaster, SessionID: "sess-" + staffID}, time.Now())
+	require.NoError(t, err)
+	conn, resp, err := websocket.Dial(t.Context(), s.url+"?access_token="+token, nil)
+	require.NoError(t, err)
+	if resp != nil && resp.Body != nil {
+		require.NoError(t, resp.Body.Close())
+	}
+	t.Cleanup(func() {
+		if err := conn.CloseNow(); err != nil {
+			t.Logf("close: %v", err)
+		}
+	})
+	return conn
+}
+
+func send(t *testing.T, conn *websocket.Conn, msgType string, data any) {
+	t.Helper()
+	raw, err := json.Marshal(data)
+	require.NoError(t, err)
+	b, err := json.Marshal(realtime.ClientMessage{V: 1, Type: msgType, Data: raw})
+	require.NoError(t, err)
+	require.NoError(t, conn.Write(t.Context(), websocket.MessageText, b))
+}
+
+func read(t *testing.T, conn *websocket.Conn) realtime.Envelope {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, raw, err := conn.Read(ctx)
+	require.NoError(t, err)
+	return decode(t, raw)
+}
+
+func errorCode(t *testing.T, env realtime.Envelope) string {
+	t.Helper()
+	require.Equal(t, realtime.TypeError, env.Type)
+	var data realtime.ErrorData
+	require.NoError(t, json.Unmarshal(env.Data, &data))
+	require.NotEmpty(t, data.Message)
+	return data.Code
+}
+
+func TestUpgradeWithoutAValidTokenIsUnauthorized(t *testing.T) {
+	s := startServer(t, time.Minute)
+	for _, query := range []string{"", "?access_token=nope"} {
+		conn, resp, err := websocket.Dial(t.Context(), s.url+query, nil)
+		require.Error(t, err)
+		require.Nil(t, conn)
+		require.NotNil(t, resp)
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, "unauthorized", body.Error.Code)
+	}
+}
+
+func TestSubscribeAnswersWithTheHallSnapshot(t *testing.T) {
+	s := startServer(t, time.Minute)
+	conn := s.dial(t, "s1")
+	send(t, conn, realtime.TypeSubscribe, realtime.SubscribeData{HallID: hallA})
+	env := read(t, conn)
+	require.Equal(t, realtime.TypeStateSnapshot, env.Type)
+	require.Equal(t, hallA, *env.HallID)
+	require.Equal(t, venue, env.VenueID)
+	var state domain.HallState
+	require.NoError(t, json.Unmarshal(env.Data, &state))
+	require.Equal(t, hallA, state.Hall.ID)
+	require.Equal(t, []domain.StaffOnline{{ID: "s1", DisplayName: "name-s1"}}, state.StaffOnline)
+}
+
+func TestPingAnswersWithServerTime(t *testing.T) {
+	s := startServer(t, time.Minute)
+	conn := s.dial(t, "s1")
+	before := time.Now().Add(-time.Second)
+	send(t, conn, realtime.TypePing, realtime.PingData{})
+	env := read(t, conn)
+	require.Equal(t, realtime.TypePong, env.Type)
+	require.Nil(t, env.HallID)
+	var pong realtime.PongData
+	require.NoError(t, json.Unmarshal(env.Data, &pong))
+	require.True(t, pong.ServerTime.After(before))
+}
+
+func TestEchoReachesTheHallRoomOnly(t *testing.T) {
+	s := startServer(t, time.Minute)
+	a1, a2, b := s.dial(t, "s1"), s.dial(t, "s2"), s.dial(t, "s3")
+	for conn, hall := range map[*websocket.Conn]string{a1: hallA, a2: hallA, b: hallB} {
+		send(t, conn, realtime.TypeSubscribe, realtime.SubscribeData{HallID: hall})
+		require.Equal(t, realtime.TypeStateSnapshot, read(t, conn).Type)
+	}
+
+	send(t, a1, realtime.TypeEcho, map[string]any{"payload": map[string]string{"text": "hi"}})
+	send(t, a1, realtime.TypeEcho, map[string]any{"payload": "again"})
+	for _, conn := range []*websocket.Conn{a1, a2} {
+		first, second := read(t, conn), read(t, conn)
+		require.Equal(t, realtime.TypeEcho, first.Type)
+		require.Equal(t, first.Seq+1, second.Seq, "consecutive broadcasts have consecutive seq")
+		var echo realtime.EchoData
+		require.NoError(t, json.Unmarshal(first.Data, &echo))
+		require.JSONEq(t, `{"text":"hi"}`, string(echo.Payload))
+		require.Equal(t, "s1", echo.FromStaffID)
+	}
+
+	// The other hall hears nothing; its next message is the pong it asked for.
+	send(t, b, realtime.TypePing, realtime.PingData{})
+	require.Equal(t, realtime.TypePong, read(t, b).Type)
+}
+
+func TestClientMistakesGetAnErrorEvent(t *testing.T) {
+	s := startServer(t, time.Minute)
+	conn := s.dial(t, "s1")
+
+	send(t, conn, realtime.TypeEcho, map[string]any{"payload": "hi"})
+	require.Equal(t, "validation_failed", errorCode(t, read(t, conn)), "echo before subscribe")
+
+	send(t, conn, realtime.TypeSubscribe, realtime.SubscribeData{HallID: "hall-of-another-venue"})
+	require.Equal(t, "not_found", errorCode(t, read(t, conn)))
+
+	send(t, conn, "teleport", map[string]any{})
+	require.Equal(t, "validation_failed", errorCode(t, read(t, conn)))
+
+	require.NoError(t, conn.Write(t.Context(), websocket.MessageText, []byte(`{"v":2,"type":"ping","data":{}}`)))
+	require.Equal(t, "validation_failed", errorCode(t, read(t, conn)))
+
+	require.NoError(t, conn.Write(t.Context(), websocket.MessageText, []byte(`not json`)))
+	require.Equal(t, "validation_failed", errorCode(t, read(t, conn)))
+
+	send(t, conn, realtime.TypeSubscribe, realtime.SubscribeData{HallID: hallA})
+	require.Equal(t, realtime.TypeStateSnapshot, read(t, conn).Type)
+	send(t, conn, realtime.TypeEcho, map[string]any{"payload": strings.Repeat("x", realtime.MaxEchoPayload+1)})
+	require.Equal(t, "validation_failed", errorCode(t, read(t, conn)), "oversized echo")
+}
+
+func TestSilentConnectionIsClosed(t *testing.T) {
+	s := startServer(t, 200*time.Millisecond)
+	conn := s.dial(t, "s1")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, _, err := conn.Read(ctx)
+	require.Error(t, err)
+	require.Equal(t, websocket.StatusPolicyViolation, websocket.CloseStatus(err))
+}
+
+func TestPingsKeepTheConnectionOpen(t *testing.T) {
+	s := startServer(t, 300*time.Millisecond)
+	conn := s.dial(t, "s1")
+	for i := 0; i < 4; i++ {
+		send(t, conn, realtime.TypePing, realtime.PingData{})
+		require.Equal(t, realtime.TypePong, read(t, conn).Type)
+		time.Sleep(150 * time.Millisecond)
+	}
+}
