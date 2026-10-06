@@ -5,6 +5,8 @@ import { ru } from '../../i18n/ru';
 import { permissionState, pushSupport, requestPermission, type PermissionState } from '../../push/permission';
 import { isIos, isStandalone } from '../../push/standalone';
 import { PushUnsupportedError, subscribePush } from '../../push/subscribe';
+import { enablePush } from '../../push/sync';
+import { pushApi } from '../../store/session';
 import { Badge, Button, Card, type IconName, type Tone } from '../../ui';
 import styles from './PushPanel.module.css';
 
@@ -45,6 +47,11 @@ export function PushPanel() {
     }
     setPermission(result);
     setHint(result === 'denied' ? t.deniedHint : result === 'unsupported' ? t.unsupported : null);
+    if (result === 'granted') {
+      // The server binds the subscription to this session; without this an owner who allows here
+      // would get no pushes until the next launch.
+      void enablePush(pushApi, { prompt: false });
+    }
   };
 
   const subscribe = async () => {

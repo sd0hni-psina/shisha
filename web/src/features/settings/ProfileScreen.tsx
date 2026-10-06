@@ -54,7 +54,7 @@ export default function ProfileScreen() {
 
   const changeTheme = (theme: Theme) => {
     setNotice(null);
-    setTheme(theme).catch(() => setNotice(t.themeFailed));
+    setTheme(theme).catch((err: unknown) => setNotice(err instanceof ApiError ? errorText(err.code) : t.themeFailed));
   };
 
   const leave = async () => {
