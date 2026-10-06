@@ -1,0 +1,180 @@
+// Package config reads the environment of tech.md §14 into a typed Config.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+// Environments.
+const (
+	EnvDev  = "dev"
+	EnvTest = "test"
+	EnvProd = "prod"
+)
+
+// Push providers.
+const (
+	PushFake    = "fake"
+	PushWebPush = "webpush"
+)
+
+// devJWTSecret is the .env.example value. Production must never run with it.
+const devJWTSecret = "dev-secret-change-me"
+
+// minProdSecretLen is the HS256 key size: a shorter secret weakens the signature.
+const minProdSecretLen = 32
+
+type Config struct {
+	AppEnv          string
+	HTTPAddr        string
+	PublicOrigin    string
+	DatabaseURL     string
+	JWTSecret       string
+	AccessTTL       time.Duration
+	RefreshTTL      time.Duration
+	CookieDomain    string
+	SchedulerTick   time.Duration
+	PushTick        time.Duration
+	PushProvider    string
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+	VAPIDSubject    string
+	LogLevel        slog.Level
+}
+
+// IsProd reports whether the strict production rules apply.
+func (c Config) IsProd() bool { return c.AppEnv == EnvProd }
+
+// Development defaults mirror .env.example, except PUBLIC_ORIGIN, which points at the Vite dev server.
+// Production never falls back to them for required keys and rejects the dev secret.
+var devDefaults = map[string]string{ //nolint:gosec // local development credentials from .env.example, refused in prod
+	"HTTP_ADDR":      ":8080",
+	"PUBLIC_ORIGIN":  "http://localhost:5173",
+	"DATABASE_URL":   "postgres://hookah:hookah@localhost:5432/hookah?sslmode=disable",
+	"JWT_SECRET":     devJWTSecret,
+	"ACCESS_TTL":     "30m",
+	"REFRESH_TTL":    "2160h",
+	"COOKIE_DOMAIN":  "localhost",
+	"SCHEDULER_TICK": "1s",
+	"PUSH_TICK":      "5s",
+	"PUSH_PROVIDER":  PushFake,
+	"VAPID_SUBJECT":  "mailto:admin@example.kz",
+	"LOG_LEVEL":      "debug",
+}
+
+// requiredInProd get no defaults in production: a silent localhost default there is worse than a crash.
+var requiredInProd = []string{"PUBLIC_ORIGIN", "DATABASE_URL", "JWT_SECRET", "COOKIE_DOMAIN"}
+
+// Load reads the configuration and reports every problem at once.
+func Load(getenv func(string) string) (Config, error) {
+	var errs []error
+	appEnv := strings.TrimSpace(getenv("APP_ENV"))
+	if appEnv == "" {
+		appEnv = EnvDev
+	}
+	if appEnv != EnvDev && appEnv != EnvTest && appEnv != EnvProd {
+		errs = append(errs, fmt.Errorf("APP_ENV must be dev, test or prod, got %q", appEnv))
+	}
+	prod := appEnv == EnvProd
+
+	get := func(key string) string {
+		v := strings.TrimSpace(getenv(key))
+		if v == "" && (!prod || !contains(requiredInProd, key)) {
+			return devDefaults[key]
+		}
+		return v
+	}
+	duration := func(key string) time.Duration {
+		raw := get(key)
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			errs = append(errs, fmt.Errorf("%s must be a positive duration like 30m, got %q", key, raw))
+			return 0
+		}
+		return d
+	}
+
+	cfg := Config{
+		AppEnv:          appEnv,
+		HTTPAddr:        get("HTTP_ADDR"),
+		PublicOrigin:    get("PUBLIC_ORIGIN"),
+		DatabaseURL:     get("DATABASE_URL"),
+		JWTSecret:       get("JWT_SECRET"),
+		AccessTTL:       duration("ACCESS_TTL"),
+		RefreshTTL:      duration("REFRESH_TTL"),
+		CookieDomain:    get("COOKIE_DOMAIN"),
+		SchedulerTick:   duration("SCHEDULER_TICK"),
+		PushTick:        duration("PUSH_TICK"),
+		PushProvider:    get("PUSH_PROVIDER"),
+		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY"),
+		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY"),
+		VAPIDSubject:    get("VAPID_SUBJECT"),
+	}
+
+	if prod {
+		for _, key := range requiredInProd {
+			if get(key) == "" {
+				errs = append(errs, fmt.Errorf("%s is required when APP_ENV=prod", key))
+			}
+		}
+		if cfg.JWTSecret == devJWTSecret {
+			errs = append(errs, errors.New("JWT_SECRET must not be the development value when APP_ENV=prod"))
+		} else if cfg.JWTSecret != "" && len(cfg.JWTSecret) < minProdSecretLen {
+			errs = append(errs, fmt.Errorf("JWT_SECRET must be at least %d bytes when APP_ENV=prod", minProdSecretLen))
+		}
+	}
+
+	switch cfg.PushProvider {
+	case PushFake:
+	case PushWebPush:
+		for key, v := range map[string]string{
+			"VAPID_PUBLIC_KEY":  cfg.VAPIDPublicKey,
+			"VAPID_PRIVATE_KEY": cfg.VAPIDPrivateKey,
+			"VAPID_SUBJECT":     cfg.VAPIDSubject,
+		} {
+			if v == "" {
+				errs = append(errs, fmt.Errorf("%s is required when PUSH_PROVIDER=webpush", key))
+			}
+		}
+	default:
+		errs = append(errs, fmt.Errorf("PUSH_PROVIDER must be fake or webpush, got %q", cfg.PushProvider))
+	}
+
+	level, err := parseLevel(get("LOG_LEVEL"))
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.LogLevel = level
+
+	if len(errs) > 0 {
+		return Config{}, fmt.Errorf("invalid config: %w", errors.Join(errs...))
+	}
+	return cfg, nil
+}
+
+func parseLevel(raw string) (slog.Level, error) {
+	switch raw {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "info":
+		return slog.LevelInfo, nil
+	case "warn":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	}
+	return slog.LevelInfo, fmt.Errorf("LOG_LEVEL must be debug, info, warn or error, got %q", raw)
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
