@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import meFixture from '../../../../contracts/fixtures/me.json';
@@ -10,8 +10,10 @@ import ProfileScreen from './ProfileScreen';
 
 const me = (meFixture as { response: Me }).response;
 const getMe = vi.hoisted(() => vi.fn<() => Promise<Me>>());
+const patchMe = vi.hoisted(() => vi.fn<(p: { theme?: string }) => Promise<Me['staff']>>());
+const logout = vi.hoisted(() => vi.fn<() => Promise<void>>());
 
-vi.mock('../../api/endpoints', () => ({ getMe, getVapidKey: vi.fn() }));
+vi.mock('../../api/endpoints', () => ({ getMe, patchMe, logout, getVapidKey: vi.fn(), saveSubscription: vi.fn() }));
 // The panels have their own tests; here they only need to render.
 vi.mock('./ConnectionPanel', () => ({ ConnectionPanel: ({ hallId }: { hallId: string }) => <div data-testid="connection">{hallId}</div> }));
 vi.mock('./PushPanel', () => ({ PushPanel: () => <div data-testid="push" /> }));
@@ -22,6 +24,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   getMe.mockReset();
+  patchMe.mockReset();
+  logout.mockReset();
 });
 
 describe('ProfileScreen', () => {
@@ -38,10 +42,10 @@ describe('ProfileScreen', () => {
     expect(getMe).toHaveBeenCalledTimes(1);
   });
 
-  it('explains a missing session and retries on request', async () => {
-    getMe.mockRejectedValueOnce(new ApiError(401, 'unauthorized', 'Нужен вход', null));
+  it('explains a failed load and retries on request', async () => {
+    getMe.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Недостаточно прав', null));
     render(<ProfileScreen />);
-    expect(await screen.findByText(ru.profile.noSession)).toBeTruthy();
+    expect(await screen.findByText(ru.errors.forbidden)).toBeTruthy();
     getMe.mockResolvedValueOnce(me);
     fireEvent.click(screen.getByRole('button', { name: ru.profile.retry }));
     expect(await screen.findByText('Ерлан')).toBeTruthy();
@@ -51,6 +55,33 @@ describe('ProfileScreen', () => {
     getMe.mockRejectedValueOnce(new NetworkError('Failed to fetch'));
     render(<ProfileScreen />);
     expect(await screen.findByText(ru.profile.offline)).toBeTruthy();
+  });
+
+  // tech.md §17 slice 1: the theme picked in the profile goes to PATCH /me and survives a restart.
+  it('switches the theme on the server and on the screen', async () => {
+    getMe.mockResolvedValue(me);
+    patchMe.mockResolvedValue({ ...me.staff, theme: 'light' });
+    render(<ProfileScreen />);
+    fireEvent.click(await screen.findByRole('radio', { name: ru.profile.themes.light }));
+    expect(patchMe).toHaveBeenCalledWith({ theme: 'light' });
+    await waitFor(() => expect(screen.getByRole('radio', { name: ru.profile.themes.light }).getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('takes the theme back and says so when the server refuses it', async () => {
+    getMe.mockResolvedValue(me);
+    patchMe.mockRejectedValue(new NetworkError('Failed to fetch'));
+    render(<ProfileScreen />);
+    fireEvent.click(await screen.findByRole('radio', { name: ru.profile.themes.light }));
+    expect(await screen.findByText(ru.profile.themeFailed)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: ru.profile.themes.dark }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('logs out through the server', async () => {
+    getMe.mockResolvedValue(me);
+    logout.mockResolvedValue();
+    render(<ProfileScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: ru.profile.logout }));
+    await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
   });
 
   it('shares one request between concurrent loads', async () => {

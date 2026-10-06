@@ -1,6 +1,11 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, Navigate, useNavigate } from 'react-router';
+import { createBrowserRouter, useNavigate } from 'react-router';
 
+import LoginScreen from './features/account/LoginScreen';
+import RegisterScreen from './features/account/RegisterScreen';
+import { EntryRoute, RequireInstalled, RequireSession } from './features/gate/Gate';
+import InstallScreen from './features/install/InstallScreen';
+import JoinScreen from './features/join/JoinScreen';
 import ProfileScreen from './features/settings/ProfileScreen';
 import { ru } from './i18n/ru';
 import { EmptyState, Screen, Spinner } from './ui';
@@ -20,9 +25,41 @@ function NotFound() {
 }
 
 export const router = createBrowserRouter([
-  // Slice 0 has one real screen; slice 1 turns "/" into install, join or the hall.
-  { path: '/', element: <Navigate to="/settings/profile" replace /> },
-  { path: '/settings/profile', element: <ProfileScreen /> },
+  // tech.md §12 v4: "/" picks install, join or the profile; the hall replaces the profile in slice 3.
+  { path: '/', element: <EntryRoute /> },
+  { path: '/install', element: <InstallScreen /> },
+  {
+    path: '/join',
+    element: (
+      <RequireInstalled>
+        <JoinScreen />
+      </RequireInstalled>
+    ),
+  },
+  {
+    path: '/login',
+    element: (
+      <RequireInstalled>
+        <LoginScreen />
+      </RequireInstalled>
+    ),
+  },
+  {
+    path: '/register',
+    element: (
+      <RequireInstalled>
+        <RegisterScreen />
+      </RequireInstalled>
+    ),
+  },
+  {
+    path: '/settings/profile',
+    element: (
+      <RequireSession>
+        <ProfileScreen />
+      </RequireSession>
+    ),
+  },
   ...(KitchenSinkScreen === null
     ? []
     : [
