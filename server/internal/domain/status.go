@@ -23,9 +23,9 @@ type StatusInput struct {
 	Grace      time.Duration
 }
 
-// HookahStatus is TableStatus of a live hookah under the plan it runs on: its own plan_snapshot,
-// never the venue's current plan (tech.md §7 "План фиксируется снапшотом").
-func HookahStatus(h Hookah, plan Plan, now time.Time) Status {
+// HookahStatus is TableStatus of a hookah under the thresholds of its own plan_snapshot, never the
+// venue's current plan (tech.md §7 "План фиксируется снапшотом", §11 v6).
+func HookahStatus(h Hookah, now time.Time) Status {
 	events := make([]StatusEvent, 0, len(h.Events))
 	for _, e := range h.Events {
 		events = append(events, StatusEvent{State: e.State, DueAt: e.DueAt})
@@ -33,8 +33,8 @@ func HookahStatus(h Hookah, plan Plan, now time.Time) Status {
 	return TableStatus(StatusInput{
 		Hookah:     &StatusHookah{State: h.State, Events: events},
 		Now:        now,
-		WarnBefore: time.Duration(plan.WarnBeforeSec) * time.Second,
-		Grace:      time.Duration(plan.GraceSec) * time.Second,
+		WarnBefore: time.Duration(h.WarnBeforeSec) * time.Second,
+		Grace:      time.Duration(h.GraceSec) * time.Second,
 	})
 }
 

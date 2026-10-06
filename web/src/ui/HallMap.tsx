@@ -58,6 +58,8 @@ export type HallMapProps = {
   warnIds?: string[];
   /** Visible part of the field in units, for MiniMap and the zoom chip (tech.md §12 v3 note). */
   onViewportChange?: (viewport: MapViewport) => void;
+  /** v6: caption under the label by object id, such as minutes since the start (ObjectShape.badge). */
+  badges?: Record<string, string>;
 };
 
 type Preview = { id: string; x: number; y: number; w: number; h: number; rotation: number };
@@ -90,6 +92,7 @@ export function HallMap({
   selectedId,
   warnIds,
   onViewportChange,
+  badges,
 }: HallMapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState<Size | null>(null);
@@ -308,7 +311,7 @@ export function HallMap({
               onClick={() => tap(o.id)}
               onKeyDown={onKey(o.id)}
             >
-              <ObjectShape object={o} status={status} selected={o.id === selectedId} />
+              <ObjectShape object={o} status={status} badge={badges?.[o.id]} selected={o.id === selectedId} />
             </g>
           );
         })}

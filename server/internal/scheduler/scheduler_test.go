@@ -72,7 +72,7 @@ func setup(t *testing.T) (*scheduler.Scheduler, *recordingBus, *pgxpool.Pool, se
 	bus := &recordingBus{pool: pool, t: t}
 	s := scheduler.New(scheduler.Config{
 		Pool: pool, Hookahs: hookah.NewRepository(), Push: push.NewRepository(), Bus: bus,
-		Clock: func() time.Time { return seedNow }, Tick: time.Second, Logger: slog.New(slog.DiscardHandler),
+		Clock: func() time.Time { return seedNow }, Tick: time.Second, Logger: slog.New(slog.DiscardHandler), Writes: &sync.Mutex{},
 	})
 	return s, bus, pool, res
 }
@@ -179,7 +179,7 @@ func TestRunLogsEveryTickIncludingEmptyOnes(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&lockedWriter{mu: &mu, w: &buf}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s := scheduler.New(scheduler.Config{
 		Pool: pool, Hookahs: hookah.NewRepository(), Push: push.NewRepository(), Bus: &recordingBus{pool: pool, t: t},
-		Clock: time.Now, Tick: 20 * time.Millisecond, Logger: logger,
+		Clock: time.Now, Tick: 20 * time.Millisecond, Logger: logger, Writes: &sync.Mutex{},
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()

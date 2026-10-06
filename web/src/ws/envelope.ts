@@ -1,4 +1,4 @@
-import { decodeHall, decodeHallObjects } from '../api/endpoints';
+import { decodeHall, decodeHallObjects, decodeHallState, decodeHookah, decodeServiceEvent, STATUSES } from '../api/endpoints';
 import type { FinishReason, HallState, Hookah, LayoutUpdated, Plan, ServiceEvent, TableStatus } from '../api/types';
 
 // WS envelope of tech.md §9. The socket is a network boundary: every message is parsed from unknown
@@ -68,24 +68,19 @@ type Obj = Record<string, unknown>;
 const isObj = (u: unknown): u is Obj => typeof u === 'object' && u !== null && !Array.isArray(u);
 const isStr = (u: unknown): u is string => typeof u === 'string';
 
-// Deep enough for what the store reads in this slice; types the store does not apply yet are taken as
-// a resync signal (src/store/reducer.ts), so their payload only needs to be an object.
+const isStatus = (u: unknown) => isStr(u) && (STATUSES as readonly string[]).includes(u);
+const FINISH_REASONS: readonly string[] = ['guest_left', 'replaced', 'mistake', 'shift_end'];
+
+// Every type the store applies is decoded as strictly as a REST answer: the store builds the map, the
+// timers and the task list from these payloads. Types the store does not apply yet are taken as a
+// resync signal (src/store/reducer.ts), so their payload only needs to be an object.
 function dataValid(type: string, d: unknown): boolean {
   if (!isObj(d)) {
     return false;
   }
   switch (type) {
     case 'state.snapshot':
-      return (
-        isStr(d.server_time) &&
-        isObj(d.hall) &&
-        isStr(d.hall.id) &&
-        isStr(d.hall.name) &&
-        isObj(d.plan) &&
-        Array.isArray(d.objects) &&
-        Array.isArray(d.hookahs) &&
-        Array.isArray(d.staff_online)
-      );
+      return decodes(() => decodeHallState(d));
     case 'pong':
       return isStr(d.server_time);
     case 'error':
@@ -95,6 +90,20 @@ function dataValid(type: string, d: unknown): boolean {
     case 'layout.updated':
       // The store replaces its objects with this list, so every object is checked like a REST answer.
       return isStr(d.hall_id) && decodes(() => (decodeHall(d.hall), decodeHallObjects(d.objects)));
+    case 'hookah.started': {
+      const events = d.events;
+      return isStatus(d.status) && Array.isArray(events) && decodes(() => (decodeHookah(d.hookah), events.map((e) => decodeServiceEvent(e))));
+    }
+    case 'hookah.transferred':
+      return isStr(d.hookah_id) && isStr(d.from_object_id) && isStr(d.to_object_id) && isStr(d.moved_by) && isStatus(d.status);
+    case 'hookah.expired':
+      return isStr(d.hookah_id) && isStr(d.object_id) && isStatus(d.status);
+    case 'hookah.finished':
+      return isStr(d.hookah_id) && isStr(d.object_id) && isStr(d.reason) && FINISH_REASONS.includes(d.reason) && isStr(d.finished_by);
+    case 'service.due':
+      return isStr(d.hookah_id) && isStr(d.object_id) && isStr(d.object_label) && isStatus(d.status) && decodes(() => decodeServiceEvent(d.event));
+    case 'service.missed':
+      return isStr(d.event_id) && isStr(d.hookah_id) && isStr(d.object_id) && isStatus(d.status);
     default:
       return true;
   }

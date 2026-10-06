@@ -31,12 +31,18 @@ export function onSessionEnd(listener: () => void): () => void {
 
 const BASE = '/api/v1';
 
-export type RequestInit = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal };
+export type RequestInit = {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  signal?: AbortSignal;
+  /** Extra request headers, such as Idempotency-Key of a hookah start (tech.md §8). */
+  headers?: Record<string, string>;
+};
 
 type Answer = { status: number; ok: boolean; body: unknown };
 
 async function send(path: string, init: RequestInit, token: string | null): Promise<Answer> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { ...init.headers, Accept: 'application/json' };
   if (token !== null) {
     headers.Authorization = `Bearer ${token}`;
   }

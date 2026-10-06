@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,6 +34,9 @@ type Config struct {
 	Clock   func() time.Time
 	Tick    time.Duration
 	Logger  *slog.Logger
+	// Writes is the lock the hookah service holds for its writes: each step keeps it from the transaction
+	// to the publish, so the room gets events in commit order (tech.md §7 v6).
+	Writes *sync.Mutex
 }
 
 type Scheduler struct {
@@ -77,20 +81,29 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) (TickResult, error)
 	var res TickResult
 	steps := []func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error){s.fireDue, s.markMissed, s.expire}
 	for _, step := range steps {
-		var events []event
-		err := store.WithTx(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
-			var err error
-			events, err = step(ctx, tx, now, &res)
-			return err
-		})
-		if err != nil {
+		if err := s.run(ctx, step, now, &res); err != nil {
 			return res, fmt.Errorf("scheduler tick: %w", err)
-		}
-		for _, e := range events {
-			s.cfg.Bus.Publish(e.venueID, e.hallID, e.eventType, e.data)
 		}
 	}
 	return res, nil
+}
+
+func (s *Scheduler) run(ctx context.Context, step func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error), now time.Time, res *TickResult) error {
+	s.cfg.Writes.Lock()
+	defer s.cfg.Writes.Unlock()
+	var events []event
+	err := store.WithTx(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
+		var err error
+		events, err = step(ctx, tx, now, res)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, e := range events {
+		s.cfg.Bus.Publish(e.venueID, e.hallID, e.eventType, e.data)
+	}
+	return nil
 }
 
 func (s *Scheduler) fireDue(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
@@ -118,7 +131,7 @@ func (s *Scheduler) fireDue(ctx context.Context, tx pgx.Tx, now time.Time, res *
 			HookahID:    live.Hookah.ID,
 			ObjectID:    live.Hookah.ObjectID,
 			ObjectLabel: live.ObjectLabel,
-			Status:      domain.HookahStatus(live.Hookah, live.Plan, now),
+			Status:      domain.HookahStatus(live.Hookah, now),
 		}})
 	}
 	res.Due += len(fired)
@@ -140,7 +153,7 @@ func (s *Scheduler) markMissed(ctx context.Context, tx pgx.Tx, now time.Time, re
 			EventID:  ref.EventID,
 			HookahID: live.Hookah.ID,
 			ObjectID: live.Hookah.ObjectID,
-			Status:   domain.HookahStatus(live.Hookah, live.Plan, now),
+			Status:   domain.HookahStatus(live.Hookah, now),
 		}})
 	}
 	res.Missed += len(missed)
@@ -161,7 +174,7 @@ func (s *Scheduler) expire(ctx context.Context, tx pgx.Tx, now time.Time, res *T
 		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeHookahExpired, realtime.HookahExpiredData{
 			HookahID: live.Hookah.ID,
 			ObjectID: live.Hookah.ObjectID,
-			Status:   domain.HookahStatus(live.Hookah, live.Plan, now),
+			Status:   domain.HookahStatus(live.Hookah, now),
 		}})
 	}
 	res.Expired += len(ids)

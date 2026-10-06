@@ -77,3 +77,24 @@ export const DEMO_OBJECTS: HallObject[] = [
 export const DEMO_STATUSES: Record<string, TableStatus> = Object.fromEntries(
   [...BARS.map((r) => [`bar_seat-${r[0]}`, r[7]] as const), ...TABLES.map((r) => [`table-${r[0]}`, r[7]] as const)],
 );
+
+// Captions of the mockup map (tech.md §7 v6): minutes from the start, overdue minutes when red.
+export const DEMO_BADGES: Record<string, string> = {
+  'table-2': '18м',
+  'table-3': '31м',
+  'table-4': '+2м',
+  'table-5': '40м',
+  'table-7': '9м',
+  'table-8': '+5м',
+  'table-9': '52м',
+  'table-10': '7м',
+  'table-12': '48м',
+  'table-13': '22м',
+  'table-15': '33м',
+  'table-17': '15м',
+  'table-V1': '35м',
+  'table-V3': '12м',
+  'table-V4': '55м',
+  'bar_seat-Б1': '25м',
+  'bar_seat-Б3': '44м',
+};

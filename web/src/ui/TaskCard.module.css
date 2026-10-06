@@ -35,3 +35,8 @@
   gap: var(--sp4);
   margin-top: auto;
 }
+
+.clickable {
+  cursor: pointer;
+  touch-action: manipulation;
+}

@@ -159,6 +159,16 @@ func (h *Hub) leaveLocked(c *Client) {
 	}
 }
 
+// StaffOnline lists the members connected to a hall room, as state.snapshot shows them.
+func (h *Hub) StaffOnline(hallID string) []domain.StaffOnline {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r, ok := h.rooms[hallID]; ok {
+		return r.staffOnline()
+	}
+	return []domain.StaffOnline{}
+}
+
 // staffOnline lists each staff member once, however many devices they have in the room.
 func (r *room) staffOnline() []domain.StaffOnline {
 	seen := map[string]domain.StaffOnline{}

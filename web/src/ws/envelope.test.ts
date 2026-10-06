@@ -64,6 +64,11 @@ describe('parseEnvelope rejects', () => {
     ['an error without code', { ...pong, type: 'error', data: { message: 'x' } }],
     ['a snapshot without objects', { ...pong, type: 'state.snapshot', data: { server_time: 'x', hall: { id: 'h', name: 'n' }, plan: {}, hookahs: [], staff_online: [] } }],
     ['data that is not an object', { ...pong, type: 'hookah.expired', data: 'x' }],
+    ['an expiry with a status outside the list', { ...pong, type: 'hookah.expired', data: { hookah_id: 'k', object_id: 'o', status: 'blue' } }],
+    ['a finish with a reason outside the list', { ...pong, type: 'hookah.finished', data: { hookah_id: 'k', object_id: 'o', reason: 'bored', finished_by: 's' } }],
+    ['a start without its events', { ...pong, type: 'hookah.started', data: { hookah: {}, status: 'green' } }],
+    ['a due task with a broken event', { ...pong, type: 'service.due', data: { event: { id: 'e' }, hookah_id: 'k', object_id: 'o', object_label: '7', status: 'yellow' } }],
+    ['a transfer without its target', { ...pong, type: 'hookah.transferred', data: { hookah_id: 'k', from_object_id: 'o', moved_by: 's', status: 'green' } }],
     ['a layout without its hall', { ...pong, type: 'layout.updated', data: { hall_id: 'h', objects: [] } }],
     [
       'a layout with a broken object',

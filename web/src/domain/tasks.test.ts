@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+
+import type { EventKind, EventState, HallObject, Hookah, ServiceEvent } from '../api/types';
+import { hallStats, hallTasks, hookahStatus, lifeProgress, objectCaption, objectStatuses, upcomingTasks } from './tasks';
+
+const T0 = Date.parse('2026-09-23T18:00:00Z');
+const at = (minutes: number, seconds = 0) => T0 + minutes * 60_000 + seconds * 1000;
+const iso = (t: number) => new Date(t).toISOString();
+
+const object = (id: string, kind: HallObject['kind'] = 'table'): HallObject => ({
+  id, hall_id: 'h', kind, label: id, shape: 'rect', x: 0, y: 0, w: 8, h: 6, rotation: 0, seats: 4,
+});
+const objects = [object('2'), object('10'), object('15'), object('Б1', 'bar_seat'), object('wall', 'partition')];
+
+let n = 0;
+const ev = (minute: number, state: EventState, kind: EventKind = 'shake', title = 'Стряхните угли'): ServiceEvent => ({
+  id: `e${(n += 1)}`, hookah_id: 'k', seq: n, kind, title, due_at: iso(at(minute)), state,
+  claimed_by: null, claimed_by_name: null, claimed_at: null, confirmed_by: null, confirmed_by_name: null, confirmed_at: null, confirmed_early: false,
+});
+
+// A hookah started at T0 under the default thresholds: warn 60 s, grace 120 s, life 1:20.
+const hookah = (id: string, objectId: string, events: ServiceEvent[], over: Partial<Hookah> = {}): Hookah => ({
+  id, object_id: objectId, hall_id: 'h', state: 'active', started_at: iso(T0), expires_at: iso(at(80)), finished_at: null,
+  started_by: 's', started_by_name: 'Ерлан', status: 'green', warn_before_sec: 60, grace_sec: 120,
+  events: events.map((e) => ({ ...e, hookah_id: id })), ...over,
+});
+
+const summary = (tasks: ReturnType<typeof hallTasks>) => tasks.map((t) => [t.objectId, t.kind, t.tone]);
+
+describe('hallTasks (tech.md §7 v6)', () => {
+  it('lists due events and pending ones within warn_before_sec, nothing else', () => {
+    const h = hookah('k', '15', [ev(5, 'confirmed', 'check'), ev(15, 'due'), ev(16, 'pending', 'custom'), ev(30, 'pending', 'replace'), ev(80, 'pending', 'expire')]);
+    expect(summary(hallTasks(objects, [h], at(15, 30)))).toEqual([
+      ['15', 'shake', 'yellow'],
+      ['15', 'custom', 'yellow'],
+    ]);
+  });
+
+  it('turns a due task red once grace_sec has passed', () => {
+    const h = hookah('k', '15', [ev(15, 'due')]);
+    expect(hallTasks(objects, [h], at(16, 59))[0]?.tone).toBe('yellow');
+    expect(hallTasks(objects, [h], at(17))[0]?.tone).toBe('red');
+  });
+
+  it('uses the thresholds of the hookah, not of the venue', () => {
+    const h = hookah('k', '15', [ev(15, 'pending')], { warn_before_sec: 300 });
+    expect(hallTasks(objects, [h], at(10))).toHaveLength(1);
+    expect(hallTasks(objects, [{ ...h, warn_before_sec: 60 }], at(10))).toHaveLength(0);
+  });
+
+  it('gives an expired hookah one red task with the expire title, counted from expires_at', () => {
+    const h = hookah('k', '15', [ev(75, 'due'), ev(80, 'missed', 'expire', 'Кальян отработал ресурс')], { state: 'expired' });
+    const tasks = hallTasks(objects, [h], at(95));
+    expect(tasks).toEqual([
+      { key: 'expired:k', objectId: '15', hookahId: 'k', kind: 'expire', title: 'Кальян отработал ресурс', deadlineMs: at(80), tone: 'red' },
+    ]);
+  });
+
+  it('drops missed and confirmed events: they need no action', () => {
+    const h = hookah('k', '15', [ev(5, 'missed', 'check'), ev(15, 'confirmed')]);
+    expect(hallTasks(objects, [h], at(20))).toEqual([]);
+  });
+
+  it('sorts by deadline, then by object label in numeric order', () => {
+    const hookahs = [
+      hookah('a', '15', [ev(15, 'due')]),
+      hookah('b', '10', [ev(10, 'due')]),
+      hookah('c', '2', [ev(15, 'due')]),
+      hookah('d', 'Б1', [ev(16, 'pending')]),
+    ];
+    expect(hallTasks(objects, hookahs, at(15, 30)).map((t) => t.objectId)).toEqual(['10', '2', '15', 'Б1']);
+  });
+
+  it('ignores hookahs on objects the hall does not hold or on a partition', () => {
+    const hookahs = [hookah('a', 'gone', [ev(15, 'due')]), hookah('b', 'wall', [ev(15, 'due')])];
+    expect(hallTasks(objects, hookahs, at(16))).toEqual([]);
+  });
+});
+
+describe('upcomingTasks', () => {
+  it('shows the nearest pending event of each hookah without a task, by deadline', () => {
+    const busy = hookah('a', '15', [ev(15, 'due'), ev(30, 'pending')]);
+    const calm = hookah('b', '10', [ev(45, 'pending'), ev(30, 'pending', 'replace')]);
+    const calmer = hookah('c', '2', [ev(60, 'pending', 'bowl')]);
+    const now = at(16);
+    const tasks = hallTasks(objects, [busy, calm, calmer], now);
+    expect(upcomingTasks(objects, [busy, calm, calmer], tasks).map((t) => [t.objectId, t.kind, t.tone])).toEqual([
+      ['10', 'replace', 'neutral'],
+      ['2', 'bowl', 'neutral'],
+    ]);
+  });
+
+  it('leaves out expired hookahs and partitions', () => {
+    const hookahs = [hookah('a', '15', [ev(80, 'pending', 'expire')], { state: 'expired' }), hookah('b', 'wall', [ev(30, 'pending')])];
+    expect(upcomingTasks(objects, hookahs, [])).toEqual([]);
+  });
+});
+
+describe('statuses, stats and captions', () => {
+  const green = hookah('a', '15', [ev(30, 'pending')]);
+  const yellow = hookah('b', '10', [ev(15, 'due')]);
+  const red = hookah('c', '2', [ev(5, 'due', 'check')]);
+  const expired = hookah('d', 'Б1', [], { state: 'expired' });
+  const now = at(15, 30);
+
+  it('computes each status locally, the same as the server', () => {
+    expect(objectStatuses([green, yellow, red, expired], now)).toEqual({ '15': 'green', '10': 'yellow', '2': 'red', Б1: 'red' });
+    expect(hookahStatus(green, at(29))).toBe('yellow');
+  });
+
+  it('counts busy tables and bar seats against all of them, partitions aside', () => {
+    expect(hallStats(objects, [green, yellow, red, expired], now)).toEqual({ occupied: 4, serviceable: 4, soon: 1, late: 2 });
+    expect(hallStats(objects, [], now)).toEqual({ occupied: 0, serviceable: 4, soon: 0, late: 0 });
+  });
+
+  it('captions minutes from the start, or overdue minutes from the earliest deadline when red', () => {
+    expect(objectCaption(green, now)).toEqual({ minutes: 15, overdue: false });
+    expect(objectCaption(yellow, now)).toEqual({ minutes: 15, overdue: false });
+    expect(objectCaption(red, now)).toEqual({ minutes: 10, overdue: true });
+    expect(objectCaption(expired, at(83, 59))).toEqual({ minutes: 3, overdue: true });
+  });
+
+  it('measures the ring as the share of life gone', () => {
+    expect(lifeProgress(green, T0)).toBe(0);
+    expect(lifeProgress(green, at(20))).toBe(0.25);
+    expect(lifeProgress(green, at(200))).toBe(1);
+  });
+});

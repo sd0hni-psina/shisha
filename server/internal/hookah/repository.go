@@ -1,11 +1,14 @@
-// Package hookah owns hookahs and their service events: the hall snapshot now, the lifecycle in slice 3.
+// Package hookah owns hookahs and their service events: start, transfer, finish and the hall snapshot.
 package hookah
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"shisha/server/internal/domain"
 	"shisha/server/internal/store"
@@ -49,6 +52,7 @@ func scanLive(row interface{ Scan(dest ...any) error }) (Live, error) {
 	if err := json.Unmarshal(plan, &l.Plan); err != nil {
 		return Live{}, fmt.Errorf("decode plan snapshot of %s: %w", h.ID, err)
 	}
+	l.Hookah = l.Hookah.WithPlan(l.Plan)
 	return l, nil
 }
 
@@ -75,6 +79,20 @@ func (r *Repository) ListLive(ctx context.Context, q store.Querier, hallID strin
 		return nil, err
 	}
 	return live, nil
+}
+
+// Lock returns a hookah of the venue with its events and locks its row until the transaction ends, so
+// a transfer and a finish of one hookah run one after the other.
+func (r *Repository) Lock(ctx context.Context, q store.Querier, venueID, hookahID string) (Live, error) {
+	l, err := scanLive(q.QueryRow(ctx, liveSelect+` where h.id = $1 and h.venue_id = $2 for update of h`, hookahID, venueID))
+	if err != nil {
+		return Live{}, fmt.Errorf("lock hookah %s: %w", hookahID, store.NotFound(err))
+	}
+	list := []Live{l}
+	if err := r.attachEvents(ctx, q, list); err != nil {
+		return Live{}, err
+	}
+	return list[0], nil
 }
 
 // Get returns one hookah with its events, whatever its state.
@@ -203,4 +221,136 @@ func refs(ctx context.Context, q store.Querier, op, sql string, args ...any) ([]
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
 	return out, nil
+}
+
+// activeTableKey is the partial unique index that keeps one live hookah per object (tech.md §6).
+const activeTableKey = "hookahs_active_table_key"
+
+// FindByKey returns the venue's hookah started with this Idempotency-Key, if there is one.
+func (r *Repository) FindByKey(ctx context.Context, q store.Querier, venueID, key string) (id string, found bool, err error) {
+	err = q.QueryRow(ctx, `select id from hookahs where venue_id = $1 and idempotency_key = $2`, venueID, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("find hookah by key: %w", err)
+	}
+	return id, true, nil
+}
+
+// ShareTarget reads an object of the venue, archived ones included, and holds a share lock on it until
+// the transaction ends: an archive, which locks the row for update first, waits and then sees the hookah
+// (tech.md §8 v5). An object of another venue is not found.
+func (r *Repository) ShareTarget(ctx context.Context, q store.Querier, venueID, objectID string) (domain.Target, error) {
+	var t domain.Target
+	err := q.QueryRow(ctx, `
+		select t.id, t.hall_id, t.kind, t.archived_at is not null
+		from tables t join halls h on h.id = t.hall_id
+		where t.id = $1 and h.venue_id = $2
+		for share of t`, objectID, venueID).Scan(&t.ID, &t.HallID, &t.Kind, &t.Archived)
+	if err != nil {
+		return domain.Target{}, fmt.Errorf("object %s: %w", objectID, store.NotFound(err))
+	}
+	return t, nil
+}
+
+// NewHookah is the row a start inserts.
+type NewHookah struct {
+	VenueID   string
+	HallID    string
+	ObjectID  string
+	StartedBy string
+	Key       string
+	Plan      domain.Plan
+	Schedule  domain.HookahSchedule
+}
+
+// Insert adds an active hookah. inserted is false when another transaction already holds the key: the
+// insert waits for it and leaves its row alone. A live hookah on the object gives an OccupiedError.
+func (r *Repository) Insert(ctx context.Context, q store.Querier, h NewHookah) (id string, inserted bool, err error) {
+	plan, err := json.Marshal(h.Plan)
+	if err != nil {
+		return "", false, fmt.Errorf("encode plan snapshot: %w", err)
+	}
+	err = q.QueryRow(ctx, `
+		insert into hookahs (venue_id, hall_id, table_id, state, started_at, expires_at, plan_snapshot,
+		                     started_by, idempotency_key, created_at, updated_at)
+		values ($1, $2, $3, 'active', $4, $5, $6, $7, $8, $4, $4)
+		on conflict (venue_id, idempotency_key) where idempotency_key is not null do nothing
+		returning id`,
+		h.VenueID, h.HallID, h.ObjectID, h.Schedule.StartedAt, h.Schedule.ExpiresAt, plan, h.StartedBy, h.Key).Scan(&id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", false, nil
+	case store.IsUniqueViolation(err, activeTableKey):
+		return "", false, fmt.Errorf("insert hookah: %w", &domain.OccupiedError{TableID: h.ObjectID})
+	case err != nil:
+		return "", false, fmt.Errorf("insert hookah: %w", err)
+	}
+	return id, true, nil
+}
+
+// InsertEvents writes the materialized plan of a new hookah, every event pending.
+func (r *Repository) InsertEvents(ctx context.Context, q store.Querier, hookahID string, events []domain.PlannedEvent) error {
+	seqs := make([]int, len(events))
+	kinds := make([]string, len(events))
+	titles := make([]string, len(events))
+	dues := make([]time.Time, len(events))
+	for i, e := range events {
+		seqs[i], kinds[i], titles[i], dues[i] = e.Seq, string(e.Kind), e.Title, e.DueAt
+	}
+	_, err := q.Exec(ctx, `
+		insert into service_events (hookah_id, seq, kind, title, due_at, state)
+		select $1, v.seq, v.kind, v.title, v.due_at, 'pending'
+		from unnest($2::int[], $3::text[], $4::text[], $5::timestamptz[]) as v(seq, kind, title, due_at)`,
+		hookahID, seqs, kinds, titles, dues)
+	if err != nil {
+		return fmt.Errorf("insert events of %s: %w", hookahID, err)
+	}
+	return nil
+}
+
+// Move puts a hookah on another object, possibly in another hall. Times and events stay as they are.
+// A live hookah on the target gives an OccupiedError.
+func (r *Repository) Move(ctx context.Context, q store.Querier, hookahID string, to domain.Target, now time.Time) error {
+	_, err := q.Exec(ctx, `update hookahs set table_id = $2, hall_id = $3, updated_at = $4 where id = $1`,
+		hookahID, to.ID, to.HallID, now)
+	if store.IsUniqueViolation(err, activeTableKey) {
+		return fmt.Errorf("move hookah %s: %w", hookahID, &domain.OccupiedError{TableID: to.ID})
+	}
+	if err != nil {
+		return fmt.Errorf("move hookah %s: %w", hookahID, err)
+	}
+	return nil
+}
+
+// InsertTransfer records who moved a hookah from where to where.
+func (r *Repository) InsertTransfer(ctx context.Context, q store.Querier, hookahID, fromObject, toObject, movedBy string, now time.Time) error {
+	_, err := q.Exec(ctx, `
+		insert into hookah_transfers (hookah_id, from_table_id, to_table_id, moved_by, moved_at)
+		values ($1, $2, $3, $4, $5)`, hookahID, fromObject, toObject, movedBy, now)
+	if err != nil {
+		return fmt.Errorf("record transfer of %s: %w", hookahID, err)
+	}
+	return nil
+}
+
+// Finish ends a live hookah. finished is false when it was already finished: the state in the WHERE
+// clause settles two parallel finishes.
+func (r *Repository) Finish(ctx context.Context, q store.Querier, hookahID string, reason domain.FinishReason, by string, now time.Time) (finished bool, err error) {
+	tag, err := q.Exec(ctx, `
+		update hookahs set state = 'finished', finished_at = $3, finish_reason = $2, finished_by = $4, updated_at = $3
+		where id = $1 and state in ('active', 'expired')`, hookahID, reason, now, by)
+	if err != nil {
+		return false, fmt.Errorf("finish hookah %s: %w", hookahID, err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// CancelPending cancels the future of a finished hookah. Due events stay for history (tech.md §7).
+func (r *Repository) CancelPending(ctx context.Context, q store.Querier, hookahID string) error {
+	if _, err := q.Exec(ctx, `update service_events set state = 'cancelled' where hookah_id = $1 and state = 'pending'`, hookahID); err != nil {
+		return fmt.Errorf("cancel events of %s: %w", hookahID, err)
+	}
+	return nil
 }

@@ -46,6 +46,8 @@ export type Hookah = {
   started_at: string; expires_at: string; finished_at: string | null;
   started_by: string; started_by_name: string;
   status: TableStatus;
+  // v6: thresholds of the hookah's own plan_snapshot, for the status between messages
+  warn_before_sec: number; grace_sec: number;
   events: ServiceEvent[];
 };
 
@@ -113,3 +115,9 @@ export type LayoutInput = { objects: ObjectGeometry[] };
 
 // v5: data of layout.updated
 export type LayoutUpdated = { hall_id: string; hall: Hall; objects: HallObject[] };
+
+// v6: POST /hookahs/{hookah_id}/transfer
+export type TransferInput = { to_object_id: string };
+
+// v6: POST /hookahs/{hookah_id}/finish
+export type FinishInput = { reason: FinishReason };

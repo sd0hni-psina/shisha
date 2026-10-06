@@ -41,7 +41,7 @@ import {
 } from '../../ui';
 import { MapContext } from '../../ui/mapContext';
 import { serverNow } from '../../ws/clock';
-import { DEMO_FIELD, DEMO_OBJECTS, DEMO_STATUSES } from './demoHall';
+import { DEMO_BADGES, DEMO_FIELD, DEMO_OBJECTS, DEMO_STATUSES } from './demoHall';
 import styles from './KitchenSinkScreen.module.css';
 
 const t = ru.kitchenSink;
@@ -199,13 +199,14 @@ export default function KitchenSinkScreen() {
             <AppBar title={d.hall} subtitle={d.venue} badge={<Badge title={d.online} tone="green" icon="check" />} />
             <span className={styles.label}>{d.attention}</span>
             <div className={styles.strip}>
-              <TaskCard objectLabel={d.table('4')} title={d.shake} timeText={d.overdue('02:10')} tone="red" onClaim={noop} />
-              <TaskCard objectLabel={d.table('9')} title={d.shake} timeText={d.soon('01:30')} tone="yellow" onClaim={noop} />
+              <TaskCard objectLabel={d.table('4')} title={d.shake} timeText={d.overdue('02:10')} tone="red" onClaim={noop} onClick={noop} />
+              <TaskCard objectLabel={d.table('9')} title={d.shake} timeText={d.soon('01:30')} tone="yellow" onClaim={noop} onClick={noop} />
             </div>
             <div className={styles.map}>
               <HallMap
                 objects={DEMO_OBJECTS}
                 statuses={DEMO_STATUSES}
+                badges={DEMO_BADGES}
                 fieldW={DEMO_FIELD.w}
                 fieldH={DEMO_FIELD.h}
                 onObjectTap={noop}
@@ -232,7 +233,7 @@ export default function KitchenSinkScreen() {
         <Section title={t.sections.landscape}>
           <div className={styles.landscape}>
             <div className={styles.map}>
-              <HallMap objects={DEMO_OBJECTS} statuses={DEMO_STATUSES} fieldW={DEMO_FIELD.w} fieldH={DEMO_FIELD.h} fit onObjectTap={noop} />
+              <HallMap objects={DEMO_OBJECTS} statuses={DEMO_STATUSES} badges={DEMO_BADGES} fieldW={DEMO_FIELD.w} fieldH={DEMO_FIELD.h} fit onObjectTap={noop} />
               <span className={styles.chipCorner}>
                 <Chip title={d.wholeField} icon="pinch" />
               </span>
@@ -252,9 +253,9 @@ export default function KitchenSinkScreen() {
                 <Stat value="2" label={d.lateStat} tone="red" />
               </div>
               <Card>
-                <TaskRow objectLabel={d.table('4')} title={d.shake} timeText="+02:10" tone="red" />
-                <TaskRow objectLabel={d.table('8')} title={d.bowl} timeText="+00:45" tone="red" />
-                <TaskRow objectLabel={d.table('9')} title={d.shake} timeText="01:30" tone="yellow" />
+                <TaskRow objectLabel={d.table('4')} title={d.shake} timeText="+02:10" tone="red" onClick={noop} />
+                <TaskRow objectLabel={d.table('8')} title={d.bowl} timeText="+00:45" tone="red" onClick={noop} />
+                <TaskRow objectLabel={d.table('9')} title={d.shake} timeText="01:30" tone="yellow" onClick={noop} />
               </Card>
             </div>
           </div>

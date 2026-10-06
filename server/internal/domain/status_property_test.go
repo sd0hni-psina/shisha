@@ -68,10 +68,10 @@ func TestHookahStatusUsesThePlanItRunsOn(t *testing.T) {
 	long.GraceSec = 120
 	short := domain.DefaultPlan()
 	short.GraceSec = 60
-	if got := domain.HookahStatus(h, long, now); got != domain.StatusYellow {
+	if got := domain.HookahStatus(h.WithPlan(long), now); got != domain.StatusYellow {
 		t.Fatalf("grace 120: got %s, want yellow", got)
 	}
-	if got := domain.HookahStatus(h, short, now); got != domain.StatusRed {
+	if got := domain.HookahStatus(h.WithPlan(short), now); got != domain.StatusRed {
 		t.Fatalf("grace 60: got %s, want red", got)
 	}
 }

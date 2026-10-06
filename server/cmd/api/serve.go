@@ -124,16 +124,22 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		RefreshTTL: a.cfg.RefreshTTL,
 		Clock:      time.Now,
 	})
-	hookahSvc := hookah.NewService(pool, hookahRepo, layoutRepo, venueRepo)
 	guard := auth.Guard(issuer, time.Now, staffSvc)
 	hub := realtime.NewHub(time.Now, a.logger)
 	layoutSvc := layout.NewService(pool, layoutRepo, hub, time.Now)
+	// One lock for hookah writes and scheduler steps keeps each room's events in commit order.
+	hookahWrites := &sync.Mutex{}
+	hookahSvc := hookah.NewService(hookah.Config{
+		Pool: pool, Hookahs: hookahRepo, Layout: layoutRepo, Venues: venueRepo,
+		Bus: hub, Presence: hub, Clock: time.Now, Writes: hookahWrites,
+	})
 
 	registrars := []httpx.Registrar{
 		account.NewHandler(accountSvc, cookies),
 		staff.NewHandler(staffSvc, guard, cookies),
 		venue.NewHandler(venueSvc, guard),
 		layout.NewHandler(layoutSvc, guard),
+		hookah.NewHandler(hookahSvc, guard),
 		push.NewHandler(a.cfg.VAPIDPublicKey, push.NewService(pool, pushRepo, time.Now), guard),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,
@@ -149,7 +155,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 
 	sched := scheduler.New(scheduler.Config{
 		Pool: pool, Hookahs: hookahRepo, Push: pushRepo, Bus: hub,
-		Clock: time.Now, Tick: a.cfg.SchedulerTick, Logger: a.logger,
+		Clock: time.Now, Tick: a.cfg.SchedulerTick, Logger: a.logger, Writes: hookahWrites,
 	})
 	worker := push.NewWorker(push.WorkerConfig{
 		Pool: pool, Repo: pushRepo, Sender: newSender(a),

@@ -270,7 +270,7 @@ export const ru = {
     noEcho: 'Эха ещё не было',
     unknown: '—',
   },
-  // /hall/:hallId of slice 2: the map only (tech.md §12 v5).
+  // /hall/:hallId: the map, the task strip, the tab bar and the landscape layout (tech.md §12 v5, v6).
   hall: {
     layout: 'Планировка',
     profile: 'Профиль',
@@ -279,6 +279,56 @@ export const ru = {
       message: 'Зал удалили или ссылка устарела.',
       action: 'На главный экран',
     },
+    attention: 'Требуют внимания',
+    noTasks: 'Задач нет',
+    tabs: { hall: 'Зал', tasks: 'Задачи' },
+    views: 'Вид',
+    wholeField: 'Поле целиком',
+    stats: { occupied: 'Занято', soon: 'Скоро', late: 'Просрочено' },
+    occupied: (n: number, total: number) => `${n}/${total}`,
+    // Caption under an object on the map, tech.md §7 v6: "18м" from the start, "+2м" overdue.
+    caption: (minutes: number, overdue: boolean) => `${overdue ? '+' : ''}${minutes}м`,
+  },
+  // /hall/:hallId/tasks (tech.md §12 v6).
+  tasks: {
+    attention: 'Требуют внимания',
+    next: 'Дальше',
+    empty: { title: 'Задач нет', message: 'Все кальяны в порядке. Новые задачи появятся здесь.' },
+  },
+  // The object sheet: start, ring, timeline, transfer, finish (tech.md §12 v6).
+  hookah: {
+    objectName: { table: (label: string) => `Стол ${label}`, bar_seat: (label: string) => `Барное место ${label}` },
+    seats: (n: number) => `${n} ${plural(n, 'место', 'места', 'мест')}`,
+    start: 'Запустить кальян',
+    started: 'Кальян запущен',
+    transfer: 'Перенести',
+    finish: 'Завершить',
+    ringLeft: 'до конца кальяна',
+    ringOver: 'кальян отработал ресурс',
+    startedAt: (time: string) => `Старт ${time}`,
+    startedBy: (name: string) => `Запустил ${name}`,
+    // An expired hookah whose plan step lost its title still needs words on its task.
+    expiredTask: 'Кальян отработал ресурс',
+    timeline: 'Задачи кальяна',
+    eventState: {
+      confirmed: (time: string) => `Выполнено ${time}`,
+      due: 'Сейчас',
+      missed: 'Пропущено',
+      cancelled: 'Отменено',
+      pending: (left: string) => `через ${left}`,
+    },
+    transferTitle: 'Перенос кальяна',
+    transferHint: 'Выберите стол, на который пересел гость. Время кальяна сохранится.',
+    transferNone: 'Свободных мест нет',
+    transferFailed: 'Зал не загрузился',
+    transferred: (name: string) => `Кальян перенесён: ${name}`,
+    finishTitle: 'Завершить кальян',
+    finishHint: 'Будущие задачи отменятся, место освободится.',
+    reasons: { guest_left: 'Гость ушёл', replaced: 'Замена', mistake: 'Ошибка запуска', shift_end: 'Конец смены' },
+    finished: 'Кальян завершён',
+    replaced: 'Кальян заменён, новый уже идёт',
+    retry: 'Повторить',
+    offline: 'Нет связи с сервером',
   },
   // /settings/layout (tech.md §12 v5).
   layout: {

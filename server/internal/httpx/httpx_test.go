@@ -53,6 +53,8 @@ func TestWriteErrorMapsDomainErrorsToTheClosedList(t *testing.T) {
 		{"rate limit carries retry_after_sec", &domain.RateLimitError{RetryAfterSec: 42}, 429, "rate_limited",
 			map[string]any{"retry_after_sec": float64(42)}},
 		{"table occupied", domain.ErrTableOccupied, 409, "table_occupied", nil},
+		{"table occupied names the busy object", fmt.Errorf("start: %w", &domain.OccupiedError{TableID: "t15"}), 409, "table_occupied",
+			map[string]any{"table_id": "t15"}},
 		{"table busy", domain.ErrTableBusy, 409, "table_busy", nil},
 		{"partition not serviceable", domain.ErrPartitionNotServiceable, 409, "partition_not_serviceable", nil},
 		{"hookah finished", domain.ErrHookahFinished, 409, "hookah_finished", nil},

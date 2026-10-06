@@ -1,20 +1,31 @@
 import { request } from './client';
 import type {
   AccountSession,
+  EventKind,
+  EventState,
+  FinishInput,
   Hall,
   HallInput,
   HallObject,
+  HallState,
+  Hookah,
+  HookahState,
   JoinSession,
   LayoutInput,
   Me,
   ObjectInput,
   ObjectKind,
   ObjectPatch,
+  Plan,
+  PlanStep,
   PushSubscriptionInput,
   Role,
+  ServiceEvent,
   Shape,
   Staff,
+  TableStatus,
   Theme,
+  TransferInput,
   Venue,
 } from './types';
 
@@ -167,6 +178,115 @@ export function decodeHallObjects(u: unknown, path = 'objects'): HallObject[] {
   return u.map((o, i) => decodeHallObject(o, `${path}[${i}]`));
 }
 
+function nullableStr(o: Obj, key: string, path: string): string | null {
+  const v = o[key];
+  if (v === null) {
+    return null;
+  }
+  if (typeof v !== 'string') {
+    throw new DecodeError(`${path}.${key}`);
+  }
+  return v;
+}
+
+function list<T>(o: Obj, key: string, path: string, decode: (u: unknown, path: string) => T): T[] {
+  const v = o[key];
+  if (!Array.isArray(v)) {
+    throw new DecodeError(`${path}.${key}`);
+  }
+  return v.map((item, i) => decode(item, `${path}.${key}[${i}]`));
+}
+
+export const EVENT_KINDS: readonly EventKind[] = ['check', 'shake', 'replace', 'bowl', 'expire', 'custom'];
+const EVENT_STATES: readonly EventState[] = ['pending', 'due', 'confirmed', 'missed', 'cancelled'];
+const HOOKAH_STATES: readonly HookahState[] = ['active', 'expired', 'finished'];
+export const STATUSES: readonly TableStatus[] = ['free', 'green', 'yellow', 'red'];
+
+/** Strict decoder of ServiceEvent (tech.md §11): nullable fields are null, never missing. */
+export function decodeServiceEvent(u: unknown, path = 'event'): ServiceEvent {
+  const o = obj(u, path);
+  return {
+    id: str(o, 'id', path),
+    hookah_id: str(o, 'hookah_id', path),
+    seq: int(o, 'seq', path),
+    kind: oneOf(o, 'kind', EVENT_KINDS, path),
+    title: str(o, 'title', path),
+    due_at: str(o, 'due_at', path),
+    state: oneOf(o, 'state', EVENT_STATES, path),
+    claimed_by: nullableStr(o, 'claimed_by', path),
+    claimed_by_name: nullableStr(o, 'claimed_by_name', path),
+    claimed_at: nullableStr(o, 'claimed_at', path),
+    confirmed_by: nullableStr(o, 'confirmed_by', path),
+    confirmed_by_name: nullableStr(o, 'confirmed_by_name', path),
+    confirmed_at: nullableStr(o, 'confirmed_at', path),
+    confirmed_early: bool(o, 'confirmed_early', path),
+  };
+}
+
+/** Strict decoder of Hookah (tech.md §11 v6), the answer of the hookah endpoints. */
+export function decodeHookah(u: unknown, path = 'hookah'): Hookah {
+  const o = obj(u, path);
+  return {
+    id: str(o, 'id', path),
+    object_id: str(o, 'object_id', path),
+    hall_id: str(o, 'hall_id', path),
+    state: oneOf(o, 'state', HOOKAH_STATES, path),
+    started_at: str(o, 'started_at', path),
+    expires_at: str(o, 'expires_at', path),
+    finished_at: nullableStr(o, 'finished_at', path),
+    started_by: str(o, 'started_by', path),
+    started_by_name: str(o, 'started_by_name', path),
+    status: oneOf(o, 'status', STATUSES, path),
+    warn_before_sec: int(o, 'warn_before_sec', path),
+    grace_sec: int(o, 'grace_sec', path),
+    events: list(o, 'events', path, decodeServiceEvent),
+  };
+}
+
+function decodePlanStep(u: unknown, path: string): PlanStep {
+  const o = obj(u, path);
+  const step: PlanStep = {
+    kind: oneOf(o, 'kind', EVENT_KINDS, path),
+    title: str(o, 'title', path),
+    offset_sec: int(o, 'offset_sec', path),
+  };
+  if (o.repeat_every_sec !== undefined) {
+    step.repeat_every_sec = int(o, 'repeat_every_sec', path);
+  }
+  return step;
+}
+
+function decodePlan(u: unknown, path = 'plan'): Plan {
+  const o = obj(u, path);
+  return {
+    version: int(o, 'version', path),
+    steps: list(o, 'steps', path, decodePlanStep),
+    warn_before_sec: int(o, 'warn_before_sec', path),
+    grace_sec: int(o, 'grace_sec', path),
+    missed_after_sec: int(o, 'missed_after_sec', path),
+    push_repeat_sec: int(o, 'push_repeat_sec', path),
+    push_max_attempts: int(o, 'push_max_attempts', path),
+  };
+}
+
+function decodeStaffOnline(u: unknown, path: string): HallState['staff_online'][number] {
+  const o = obj(u, path);
+  return { id: str(o, 'id', path), display_name: str(o, 'display_name', path) };
+}
+
+/** Strict decoder of HallState (tech.md §11): GET /halls/{id}/state and the data of state.snapshot. */
+export function decodeHallState(u: unknown, path = 'state'): HallState {
+  const o = obj(u, path);
+  return {
+    server_time: str(o, 'server_time', path),
+    hall: decodeHall(o.hall, `${path}.hall`),
+    plan: decodePlan(o.plan, `${path}.plan`),
+    objects: decodeHallObjects(o.objects, `${path}.objects`),
+    hookahs: list(o, 'hookahs', path, decodeHookah),
+    staff_online: list(o, 'staff_online', path, decodeStaffOnline),
+  };
+}
+
 const none = (): void => undefined;
 
 export function getMe(signal?: AbortSignal): Promise<Me> {
@@ -234,4 +354,24 @@ export function deleteObject(objectId: string): Promise<void> {
 
 export function placeObjects(hallId: string, body: LayoutInput): Promise<HallObject[]> {
   return request(`/halls/${encodeURIComponent(hallId)}/layout`, { method: 'PUT', body }, (u) => decodeHallObjects(u));
+}
+
+// Hookahs (tech.md §8 v6): every role.
+
+/** Starts a hookah. The caller keeps key for retries after a network error, so a retry never starts a second one. */
+export function startHookah(objectId: string, key: string): Promise<Hookah> {
+  return request(`/objects/${encodeURIComponent(objectId)}/hookah`, { method: 'POST', headers: { 'Idempotency-Key': key } }, (u) => decodeHookah(u));
+}
+
+export function transferHookah(hookahId: string, body: TransferInput): Promise<Hookah> {
+  return request(`/hookahs/${encodeURIComponent(hookahId)}/transfer`, { method: 'POST', body }, (u) => decodeHookah(u));
+}
+
+export function finishHookah(hookahId: string, body: FinishInput): Promise<Hookah> {
+  return request(`/hookahs/${encodeURIComponent(hookahId)}/finish`, { method: 'POST', body }, (u) => decodeHookah(u));
+}
+
+/** State of a hall by REST, for the transfer picker of another hall; the own hall comes over WS. */
+export function getHallState(hallId: string, signal?: AbortSignal): Promise<HallState> {
+  return request(`/halls/${encodeURIComponent(hallId)}/state`, { signal }, (u) => decodeHallState(u));
 }
