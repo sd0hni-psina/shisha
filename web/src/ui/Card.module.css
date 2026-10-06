@@ -1,0 +1,25 @@
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surf);
+  color: var(--tx);
+}
+
+.clickable {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.green {
+  border-color: color-mix(in srgb, var(--gr) 45%, var(--line));
+}
+
+.yellow {
+  border-color: color-mix(in srgb, var(--ye) 55%, var(--line));
+  background: color-mix(in srgb, var(--ye) 9%, var(--surf));
+}
+
+.red {
+  border-color: color-mix(in srgb, var(--re) 55%, var(--line));
+  background: color-mix(in srgb, var(--re) 9%, var(--surf));
+}

@@ -1,0 +1,25 @@
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp1);
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp4) var(--sp5);
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+  background: var(--surf);
+}
+
+.value {
+  color: var(--tx);
+  font-family: var(--fm);
+  font-size: var(--fs20);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.label {
+  color: var(--mu);
+  font-size: var(--fs11);
+  font-weight: 600;
+}
