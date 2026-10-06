@@ -5,7 +5,8 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: hookah
-      POSTGRES_PASSWORD: hookah
+      # The VPS sets its own password in .env; the default only suits a dev machine.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hookah}
       POSTGRES_DB: hookah
     # Loopback only: the VPS runs the same file, and the database must not face the internet.
     ports:
@@ -20,6 +21,8 @@ services:
     restart: unless-stopped
 
   api:
+    # The deploy loads this tag on the VPS and starts it with --no-build; locally `up --build` makes it.
+    image: shisha-api:latest
     build: ./server
     command: ["serve"]
     env_file:
@@ -27,7 +30,7 @@ services:
         required: false
     environment:
       # .env points at localhost for `make api` on the host; inside the compose network the database is `postgres`.
-      DATABASE_URL: postgres://hookah:hookah@postgres:5432/hookah?sslmode=disable
+      DATABASE_URL: postgres://hookah:${POSTGRES_PASSWORD:-hookah}@postgres:5432/hookah?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,7 +52,9 @@ services:
       - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./web/dist:/srv/web:ro
+      # The parent directory, not dist itself: the deploy swaps dist atomically, and a bind mount of
+      # dist would keep pointing at the old directory.
+      - ./web:/srv/site:ro
       - caddy_data:/data
       - caddy_config:/config
     restart: unless-stopped
