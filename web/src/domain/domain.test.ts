@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+
+import planCasesJson from '../../../contracts/fixtures/plan_cases.json';
+import statusCasesJson from '../../../contracts/fixtures/status_cases.json';
+import { elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
+import { parsePlanCases, parseStatusCases } from './fixtures';
+import { materializePlan } from './plan';
+import { tableStatus } from './status';
+
+// The same fixtures drive the Go tests: a rule change that reaches only one side fails here.
+describe('materializePlan against contracts/fixtures/plan_cases.json', () => {
+  const cases = parsePlanCases(planCasesJson);
+
+  it('reads a non-empty fixture', () => {
+    expect(cases.length).toBeGreaterThan(0);
+  });
+
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const got = materializePlan(c.plan, c.started_at);
+    expect(got.map((e) => [e.seq, e.kind, e.title])).toEqual(c.expected.map((e) => [e.seq, e.kind, e.title]));
+    // JS dates hold milliseconds, Go nanoseconds: compare instants, not strings.
+    expect(got.map((e) => Date.parse(e.due_at))).toEqual(c.expected.map((e) => Date.parse(e.due_at)));
+  });
+});
+
+describe('tableStatus against contracts/fixtures/status_cases.json', () => {
+  const cases = parseStatusCases(statusCasesJson);
+
+  it('reads a non-empty fixture', () => {
+    expect(cases.length).toBeGreaterThan(0);
+  });
+
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(
+      tableStatus({
+        hookah: c.hookah,
+        nowMs: Date.parse(c.now),
+        warnBeforeSec: c.warn_before_sec,
+        graceSec: c.grace_sec,
+      }),
+    ).toBe(c.expected);
+  });
+});
+
+describe('countdown', () => {
+  it.each([
+    ['zero', 0, '00:00'],
+    ['under a minute', 59_000, '00:59'],
+    ['a minute', 60_000, '01:00'],
+    ['just under an hour', 3_599_000, '59:59'],
+    ['an hour switches to h:mm:ss', 3_600_000, '1:00:00'],
+    ['the 1:20 hookah lifetime', 4_800_000, '1:20:00'],
+    ['partial seconds round down', 42_999, '00:42'],
+    ['negative values show their absolute value', -130_000, '02:10'],
+  ])('formatClock: %s', (_name, ms, want) => {
+    expect(formatClock(ms)).toBe(want);
+  });
+
+  it('splitDuration marks negative durations and splits the absolute value', () => {
+    expect(splitDuration(-3_725_500)).toEqual({ negative: true, hours: 1, minutes: 2, seconds: 5 });
+    expect(splitDuration(65_000)).toEqual({ negative: false, hours: 0, minutes: 1, seconds: 5 });
+  });
+
+  it('remainingMs turns negative after the deadline and elapsedMs counts from the start', () => {
+    expect(remainingMs(10_000, 4_000)).toBe(6_000);
+    expect(remainingMs(10_000, 12_000)).toBe(-2_000);
+    expect(elapsedMs(4_000, 10_000)).toBe(6_000);
+  });
+});

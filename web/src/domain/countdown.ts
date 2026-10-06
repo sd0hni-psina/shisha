@@ -1,0 +1,36 @@
+// Pure duration arithmetic for timers. The UI adds the words ("просрочено", "через") from ru.ts and
+// feeds these functions serverNow(), never the device clock.
+
+export type DurationParts = { negative: boolean; hours: number; minutes: number; seconds: number };
+
+/** Splits ms into whole hours, minutes and seconds of its absolute value; partial seconds round down. */
+export function splitDuration(ms: number): DurationParts {
+  const total = Math.floor(Math.abs(ms) / 1000);
+  return {
+    negative: ms < 0,
+    hours: Math.floor(total / 3600),
+    minutes: Math.floor((total % 3600) / 60),
+    seconds: total % 60,
+  };
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "mm:ss" under an hour, "h:mm:ss" from an hour on. Absolute value, digits only. */
+export function formatClock(ms: number): string {
+  const { hours, minutes, seconds } = splitDuration(ms);
+  if (hours > 0) {
+    return `${hours}:${pad(minutes)}:${pad(seconds)}`;
+  }
+  return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+/** Time left until targetMs; negative once the deadline has passed. */
+export function remainingMs(targetMs: number, nowMs: number): number {
+  return targetMs - nowMs;
+}
+
+/** Time since fromMs; negative only if fromMs lies in the future. */
+export function elapsedMs(fromMs: number, nowMs: number): number {
+  return nowMs - fromMs;
+}

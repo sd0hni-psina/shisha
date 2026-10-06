@@ -1,0 +1,77 @@
+// Shared types of tech.md §11 (v2 and v3). Field names are snake_case on the wire and here alike:
+// no conversion at the boundary. A field appears in tech.md first, then here.
+
+export type Role = 'owner' | 'admin' | 'master';
+export type Theme = 'dark' | 'light';
+export type ObjectKind = 'table' | 'bar_seat' | 'partition';
+export type Shape = 'rect' | 'circle';
+export type TableStatus = 'free' | 'green' | 'yellow' | 'red';
+export type HookahState = 'active' | 'expired' | 'finished';
+export type EventKind = 'check' | 'shake' | 'replace' | 'bowl' | 'expire' | 'custom';
+export type EventState = 'pending' | 'due' | 'confirmed' | 'missed' | 'cancelled';
+export type FinishReason = 'guest_left' | 'replaced' | 'mistake' | 'shift_end';
+
+export type PlanStep = {
+  kind: EventKind;
+  title: string;
+  offset_sec: number;
+  repeat_every_sec?: number;
+};
+
+export type Plan = {
+  version: number;
+  steps: PlanStep[];
+  warn_before_sec: number;
+  grace_sec: number;
+  missed_after_sec: number;
+  push_repeat_sec: number;
+  push_max_attempts: number;
+};
+
+export type HallObject = {
+  id: string; hall_id: string; kind: ObjectKind; label: string; shape: Shape;
+  x: number; y: number; w: number; h: number; rotation: number; seats: number;
+};
+
+export type ServiceEvent = {
+  id: string; hookah_id: string; seq: number; kind: EventKind; title: string;
+  due_at: string; state: EventState;
+  claimed_by: string | null; claimed_by_name: string | null; claimed_at: string | null;
+  confirmed_by: string | null; confirmed_by_name: string | null; confirmed_at: string | null;
+  confirmed_early: boolean;
+};
+
+export type Hookah = {
+  id: string; object_id: string; hall_id: string; state: HookahState;
+  started_at: string; expires_at: string; finished_at: string | null;
+  started_by: string; started_by_name: string;
+  status: TableStatus;
+  events: ServiceEvent[];
+};
+
+export type Staff = {
+  id: string; venue_id: string; display_name: string;
+  role: Role; theme: Theme; blocked: boolean;
+};
+
+export type Venue = {
+  id: string; name: string; join_code: string; timezone: string;
+};
+
+export type Hall = {
+  id: string; venue_id: string; name: string;
+  field_w: number; field_h: number; sort_order: number;
+};
+
+// GET /me
+export type Me = { staff: Staff; venue: Venue; halls: Hall[] };
+
+// GET /halls/{hall_id}/state and the data of state.snapshot
+export type HallState = {
+  server_time: string;
+  hall: Hall;
+  plan: Plan;
+  objects: HallObject[];
+  hookahs: Hookah[];
+  staff_online: { id: string; display_name: string }[];
+};
