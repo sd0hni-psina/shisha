@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../api/errors';
-import type { HallObject } from '../../api/types';
+import type { HallObject, LayoutInput, ObjectInput, ObjectPatch } from '../../api/types';
 import { addObject, NO_EDITS, removeObject, updateObject, type Edits } from '../../domain/layout';
 import type { LayoutAnswer } from '../../store/reducer';
 import { saveDraft, type SaveApi } from './save';
@@ -30,16 +30,16 @@ function fakeApi(fail?: string): { api: SaveApi; calls: string[] } {
     }
   };
   const api: SaveApi = {
-    deleteObject: vi.fn(async (id) => step(`DELETE ${id}`)),
-    updateObject: vi.fn(async (id, patch) => {
+    deleteObject: vi.fn(async (id: string) => step(`DELETE ${id}`)),
+    updateObject: vi.fn(async (id: string, patch: ObjectPatch) => {
       step(`PATCH ${id} ${JSON.stringify(patch)}`);
       return { ...obj(id), ...patch };
     }),
-    createObject: vi.fn(async (_hall, body) => {
+    createObject: vi.fn(async (_hall: string, body: ObjectInput) => {
       step(`POST ${body.label}`);
       return { id: 'srv-5', hall_id: 'h', ...body };
     }),
-    placeObjects: vi.fn(async (_hall, body) => {
+    placeObjects: vi.fn(async (_hall: string, body: LayoutInput) => {
       step(`PUT ${body.objects.map((g) => g.id).join(',')}`);
       return body.objects.map((g) => ({ ...obj(g.id), ...g }));
     }),
