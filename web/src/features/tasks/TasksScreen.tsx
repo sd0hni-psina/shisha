@@ -1,0 +1,37 @@
+import { useNavigate, useParams } from 'react-router';
+
+import { ru } from '../../i18n/ru';
+import { EmptyState, Screen } from '../../ui';
+import { HallBar, HallTabs } from '../hall/HallBar';
+import { TaskList } from '../hall/TaskList';
+import { useHallView } from '../hall/useHallView';
+import { useLandscape } from '../hall/useLandscape';
+import styles from './TasksScreen.module.css';
+
+/** /hall/:hallId/tasks (tech.md §12 v6): every task of the hall by urgency, then «Дальше». */
+export default function TasksScreen() {
+  const { hallId = '' } = useParams();
+  const navigate = useNavigate();
+  const landscape = useLandscape();
+  const view = useHallView();
+  const empty = view.tasks.length === 0 && view.upcoming.length === 0;
+  return (
+    <Screen>
+      <HallBar hallId={hallId} view="tasks" landscape={landscape} />
+      <div className={styles.list}>
+        {empty ? (
+          <EmptyState icon="list" title={ru.tasks.empty.title} message={ru.tasks.empty.message} />
+        ) : (
+          <TaskList
+            tasks={view.tasks}
+            upcoming={view.upcoming}
+            names={view.names}
+            now={view.now}
+            onOpen={(objectId) => void navigate(`/hall/${hallId}/object/${objectId}`)}
+          />
+        )}
+      </div>
+      {!landscape && <HallTabs hallId={hallId} view="tasks" count={view.tasks.length} />}
+    </Screen>
+  );
+}

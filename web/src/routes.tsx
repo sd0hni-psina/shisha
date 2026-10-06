@@ -4,11 +4,13 @@ import { createBrowserRouter, useNavigate } from 'react-router';
 import LoginScreen from './features/account/LoginScreen';
 import RegisterScreen from './features/account/RegisterScreen';
 import { EntryRoute, RequireInstalled, RequireSession } from './features/gate/Gate';
+import HallRoute from './features/hall/HallRoute';
 import HallScreen from './features/hall/HallScreen';
 import InstallScreen from './features/install/InstallScreen';
 import JoinScreen from './features/join/JoinScreen';
 import LayoutEditorScreen from './features/layout-editor/LayoutEditorScreen';
 import ProfileScreen from './features/settings/ProfileScreen';
+import TasksScreen from './features/tasks/TasksScreen';
 import { ru } from './i18n/ru';
 import { EmptyState, Screen, Spinner } from './ui';
 
@@ -55,12 +57,18 @@ export const router = createBrowserRouter([
     ),
   },
   {
+    // tech.md §12 v6: one hall route owns the socket; the map, the tasks and the object sheet live inside.
     path: '/hall/:hallId',
     element: (
       <RequireSession>
-        <HallScreen />
+        <HallRoute />
       </RequireSession>
     ),
+    children: [
+      { index: true, element: <HallScreen /> },
+      { path: 'tasks', element: <TasksScreen /> },
+      { path: 'object/:objectId', element: <HallScreen /> },
+    ],
   },
   {
     path: '/settings/layout',

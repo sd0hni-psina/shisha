@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import planCasesJson from '../../../contracts/fixtures/plan_cases.json';
 import statusCasesJson from '../../../contracts/fixtures/status_cases.json';
-import { elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
+import { clockTime, elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
 import { parsePlanCases, parseStatusCases } from './fixtures';
 import { materializePlan } from './plan';
 import { tableStatus } from './status';
@@ -59,6 +59,13 @@ describe('countdown', () => {
   it('splitDuration marks negative durations and splits the absolute value', () => {
     expect(splitDuration(-3_725_500)).toEqual({ negative: true, hours: 1, minutes: 2, seconds: 5 });
     expect(splitDuration(65_000)).toEqual({ negative: false, hours: 0, minutes: 1, seconds: 5 });
+  });
+
+  it('clockTime shows the venue clock, not the phone one, and survives an unknown zone', () => {
+    const at = Date.parse('2026-09-23T15:58:00Z');
+    expect(clockTime(at, 'Asia/Atyrau')).toBe('20:58');
+    expect(clockTime(at, 'UTC')).toBe('15:58');
+    expect(clockTime(at, 'Mars/Olympus')).toBe('15:58');
   });
 
   it('remainingMs turns negative after the deadline and elapsedMs counts from the start', () => {

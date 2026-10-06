@@ -1,114 +1,141 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
-import type { TableStatus } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
-import { useMeStore } from '../../store/me';
-import { storeSelectedHall } from '../../store/prefs';
-import { selectConnection, selectHall, selectHookahs, selectLastError, selectObjects } from '../../store/selectors';
-import { AppBar, Badge, Chip, EmptyState, HallMap, IconButton, MiniMap, Screen, Spinner, zoomFactor, type IconName, type MapViewport, type Tone } from '../../ui';
-import type { WsStatus } from '../../ws/client';
+import { selectHall } from '../../store/selectors';
+import { Chip, HallMap, MiniMap, Screen, Spinner, Stat, TaskCard, zoomFactor, type MapViewport } from '../../ui';
+import { ObjectSheet } from '../hookah/ObjectSheet';
+import { deadlineText, taskTitle } from './format';
+import { HallBar, HallTabs } from './HallBar';
+import { TaskList } from './TaskList';
+import { useHallView, type HallView } from './useHallView';
+import { useLandscape } from './useLandscape';
 import styles from './HallScreen.module.css';
 
 const t = ru.hall;
 
-const CONNECTION: Record<WsStatus, { tone: Tone; icon: IconName }> = {
-  open: { tone: 'green', icon: 'check' },
-  connecting: { tone: 'yellow', icon: 'clock' },
-  closed: { tone: 'red', icon: 'alert' },
-};
-
-const noop = () => undefined;
-
 /**
- * /hall/:hallId of slice 2 (tech.md §12 v5): the live map of the hall, nothing else yet. Slice 3 adds
- * the task strip, the tab bar, the landscape layout and the object sheet.
+ * /hall/:hallId and /hall/:hallId/object/:objectId (tech.md §12 v6). Portrait: the task strip over the
+ * map and the tab bar. Landscape: the whole field on the left, counters and tasks on the right. The
+ * object route opens its sheet over either.
  */
 export default function HallScreen() {
-  const { hallId = '' } = useParams();
+  const { hallId = '', objectId } = useParams();
   const navigate = useNavigate();
-  const startHall = useHallStore((s) => s.startHall);
-  const stopHall = useHallStore((s) => s.stopHall);
-  const connection = useHallStore(selectConnection);
+  const landscape = useLandscape();
   const hall = useHallStore(selectHall);
-  const objects = useHallStore(selectObjects);
-  const hookahs = useHallStore(selectHookahs);
-  const lastError = useHallStore(selectLastError);
-  const me = useMeStore((s) => s.me);
-  const meStatus = useMeStore((s) => s.status);
-  const loadMe = useMeStore((s) => s.load);
-  const [viewport, setViewport] = useState<MapViewport | null>(null);
-
-  useEffect(() => {
-    if (meStatus === 'idle') {
-      void loadMe();
-    }
-  }, [meStatus, loadMe]);
-
-  useEffect(() => {
-    storeSelectedHall(hallId);
-    startHall(hallId);
-    return () => stopHall();
-  }, [hallId, startHall, stopHall]);
-
-  // The snapshot carries each hookah's status computed with its own plan (tech.md §12 v5).
-  const statuses = useMemo(() => {
-    const out: Record<string, TableStatus> = {};
-    for (const h of hookahs) {
-      out[h.object_id] = h.status;
-    }
-    return out;
-  }, [hookahs]);
-
-  const role = me?.staff.role;
-  const editsLayout = role === 'owner' || role === 'admin';
-  const status = CONNECTION[connection];
+  const view = useHallView();
   const shown = hall?.id === hallId ? hall : null;
 
-  // The hall is gone: "/" picks another one from a fresh GET /me.
-  if (shown === null && lastError?.code === 'not_found') {
-    return (
-      <Screen>
-        <EmptyState icon="alert" title={t.notFound.title} message={t.notFound.message} actionTitle={t.notFound.action} onAction={() => void loadMe().then(() => navigate('/'))} />
-      </Screen>
+  const open = (id: string) => void navigate(`/hall/${hallId}/object/${id}`);
+  // tech.md §17 slice 3: a tap on a partition does nothing; the service refuses it anyway.
+  const onObjectTap = (id: string) => {
+    if (view.objects.some((o) => o.id === id && o.kind !== 'partition')) {
+      open(id);
+    }
+  };
+  const closeSheet = useCallback(() => void navigate(`/hall/${hallId}`), [navigate, hallId]);
+
+  let body;
+  if (shown === null) {
+    body = (
+      <div className={styles.center}>
+        <Spinner size={32} />
+      </div>
     );
+  } else if (landscape) {
+    body = <Landscape view={view} fieldW={shown.field_w} fieldH={shown.field_h} onObjectTap={onObjectTap} onOpen={open} />;
+  } else {
+    body = <Portrait view={view} fieldW={shown.field_w} fieldH={shown.field_h} onObjectTap={onObjectTap} onOpen={open} />;
   }
 
   return (
     <Screen>
-      <AppBar
-        badge={<Badge title={ru.ws.status[connection]} tone={status.tone} icon={status.icon} />}
-        title={shown?.name ?? ''}
-        subtitle={me?.venue.name}
-        right={
+      <HallBar hallId={hallId} view="hall" landscape={landscape} />
+      {body}
+      {!landscape && <HallTabs hallId={hallId} view="hall" count={view.tasks.length} />}
+      {objectId !== undefined && <ObjectSheet hallId={hallId} objectId={objectId} onClose={closeSheet} />}
+    </Screen>
+  );
+}
+
+type LayoutProps = {
+  view: HallView;
+  fieldW: number;
+  fieldH: number;
+  onObjectTap: (id: string) => void;
+  onOpen: (objectId: string) => void;
+};
+
+function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
+  const [viewport, setViewport] = useState<MapViewport | null>(null);
+  return (
+    <div className={styles.body}>
+      <h2 className={styles.label}>{t.attention}</h2>
+      {view.tasks.length === 0 ? (
+        <p className={styles.empty}>{t.noTasks}</p>
+      ) : (
+        <div className={styles.strip}>
+          {view.tasks.map((task) => (
+            <TaskCard
+              key={task.key}
+              objectLabel={view.names[task.objectId] ?? ''}
+              title={taskTitle(task)}
+              timeText={deadlineText(task.deadlineMs, view.now)}
+              tone={task.tone}
+              onClick={() => onOpen(task.objectId)}
+            />
+          ))}
+        </div>
+      )}
+      <div className={styles.map}>
+        <HallMap
+          objects={view.objects}
+          statuses={view.statuses}
+          badges={view.badges}
+          fieldW={fieldW}
+          fieldH={fieldH}
+          onObjectTap={onObjectTap}
+          onViewportChange={setViewport}
+        />
+        {viewport !== null && (
           <>
-            {editsLayout && <IconButton icon="settings" onClick={() => void navigate('/settings/layout')} ariaLabel={t.layout} />}
-            <IconButton icon="user" onClick={() => void navigate('/settings/profile')} ariaLabel={t.profile} />
+            <span className={styles.chip}>
+              <Chip title={ru.layout.zoom(zoomFactor(viewport, fieldW, fieldH))} icon="pinch" />
+            </span>
+            <span className={styles.mini}>
+              <MiniMap objects={view.objects} fieldW={fieldW} fieldH={fieldH} viewport={viewport} />
+            </span>
           </>
-        }
-      />
-      <div className={styles.body}>
-        {shown === null ? (
-          <div className={styles.center}>
-            <Spinner size={32} />
-          </div>
-        ) : (
-          <div className={styles.map}>
-            <HallMap objects={objects} statuses={statuses} fieldW={shown.field_w} fieldH={shown.field_h} onObjectTap={noop} onViewportChange={setViewport} />
-            {viewport !== null && (
-              <>
-                <span className={styles.chip}>
-                  <Chip title={ru.layout.zoom(zoomFactor(viewport, shown.field_w, shown.field_h))} icon="pinch" />
-                </span>
-                <span className={styles.mini}>
-                  <MiniMap objects={objects} fieldW={shown.field_w} fieldH={shown.field_h} viewport={viewport} />
-                </span>
-              </>
-            )}
-          </div>
         )}
       </div>
-    </Screen>
+    </div>
+  );
+}
+
+function Landscape({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
+  const { stats } = view;
+  return (
+    <div className={styles.land}>
+      <div className={styles.map}>
+        <HallMap objects={view.objects} statuses={view.statuses} badges={view.badges} fieldW={fieldW} fieldH={fieldH} fit onObjectTap={onObjectTap} />
+        <span className={styles.chip}>
+          <Chip title={t.wholeField} icon="pinch" />
+        </span>
+      </div>
+      <div className={styles.side}>
+        <div className={styles.stats}>
+          <Stat value={t.occupied(stats.occupied, stats.serviceable)} label={t.stats.occupied} />
+          <Stat value={String(stats.soon)} label={t.stats.soon} tone="yellow" />
+          <Stat value={String(stats.late)} label={t.stats.late} tone="red" />
+        </div>
+        {view.tasks.length === 0 && view.upcoming.length === 0 ? (
+          <p className={styles.empty}>{t.noTasks}</p>
+        ) : (
+          <TaskList tasks={view.tasks} upcoming={view.upcoming} names={view.names} now={view.now} onOpen={onOpen} />
+        )}
+      </div>
+    </div>
   );
 }

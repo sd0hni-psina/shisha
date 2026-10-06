@@ -34,3 +34,17 @@ export function remainingMs(targetMs: number, nowMs: number): number {
 export function elapsedMs(fromMs: number, nowMs: number): number {
   return nowMs - fromMs;
 }
+
+/**
+ * "ЧЧ:ММ" of an instant in the venue's time zone (tech.md §12 v6: «Старт 20:58»), not the phone's: a
+ * master with a wrong zone still sees the hall's clock. An unknown zone falls back to UTC.
+ */
+export function clockTime(ms: number, timeZone: string): string {
+  const format = (zone: string) =>
+    new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(ms);
+  try {
+    return format(timeZone);
+  } catch {
+    return format('UTC');
+  }
+}

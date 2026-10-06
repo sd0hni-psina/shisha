@@ -1,8 +1,10 @@
 .body {
   display: flex;
+  flex-direction: column;
+  gap: var(--sp4);
   flex: 1;
   min-height: 0;
-  padding: 0 var(--sp6) calc(var(--sp4) + env(safe-area-inset-bottom, 0px));
+  padding: 0 var(--sp6) var(--sp4);
 }
 
 .center {
@@ -11,10 +13,38 @@
   place-items: center;
 }
 
+.label {
+  margin: 0;
+  color: var(--mu);
+  font-size: var(--fs13);
+  font-weight: 600;
+}
+
+.empty {
+  margin: 0;
+  color: var(--mu);
+  font-size: var(--fs14);
+}
+
+/* The strip scrolls sideways under the thumb; the scrollbar would only steal height. */
+.strip {
+  display: flex;
+  flex: none;
+  gap: var(--sp5);
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
 .map {
   position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -31,4 +61,52 @@
   position: absolute;
   right: var(--sp5);
   bottom: var(--sp5);
+}
+
+.land {
+  display: flex;
+  flex: 1;
+  gap: var(--sp6);
+  min-height: 0;
+  padding: 0 var(--sp7) calc(var(--sp5) + env(safe-area-inset-bottom, 0px));
+}
+
+.land .map {
+  flex: 3;
+}
+
+.side {
+  display: flex;
+  flex: 2;
+  flex-direction: column;
+  gap: var(--sp4);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.stats {
+  display: flex;
+  flex: none;
+  gap: var(--sp3);
+}
+
+.stats > * {
+  flex: 1;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp3);
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabbar) + var(--sp6) + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp8));
+  transform: translateX(-50%);
 }
