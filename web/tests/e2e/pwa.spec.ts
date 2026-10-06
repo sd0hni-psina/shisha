@@ -90,7 +90,7 @@ test.describe('installable shell', () => {
   test('opens the profile, registers the service worker and links a valid manifest', async ({ page, request }) => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/settings\/profile$/);
-    await expect(page.getByRole('heading', { name: ru.profile.title })).toBeVisible();
+    await expect(page.getByRole('heading', { name: ru.profile.title, exact: true })).toBeVisible();
     await waitForControl(page);
 
     const href = await page.locator('link[rel="manifest"]').getAttribute('href');
@@ -137,7 +137,7 @@ test.describe('installable shell', () => {
 
     await context.setOffline(true);
     await page.goto('/settings/profile');
-    await expect(page.getByRole('heading', { name: ru.profile.title })).toBeVisible();
+    await expect(page.getByRole('heading', { name: ru.profile.title, exact: true })).toBeVisible();
     const apiReached = await page.evaluate(async () => {
       try {
         await fetch('/api/v1/me');
@@ -235,7 +235,7 @@ test.describe('update', () => {
       await expect(dialog).toBeVisible({ timeout: 15_000 });
       await dialog.getByRole('button', { name: ru.pwa.update.apply }).click();
       await page.waitForLoadState('load');
-      await expect(page.getByRole('heading', { name: ru.profile.title })).toBeVisible();
+      await expect(page.getByRole('heading', { name: ru.profile.title, exact: true })).toBeVisible();
       await expect(page.getByRole('dialog', { name: ru.pwa.update.title })).toHaveCount(0);
     } finally {
       await context.close();
