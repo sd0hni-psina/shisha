@@ -1,0 +1,37 @@
+.holder {
+  display: inline-block;
+  padding: var(--sp2);
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+  background: color-mix(in srgb, var(--surf) 90%, transparent);
+}
+
+/* 88px wide in the mockup: an icon button and a half. */
+.svg {
+  display: block;
+  width: calc(var(--ib) * 2);
+  height: auto;
+}
+
+.field {
+  fill: var(--field);
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.wall {
+  fill: var(--wall);
+}
+
+.object {
+  fill: var(--mu);
+  opacity: 0.65;
+}
+
+.viewport {
+  fill: color-mix(in srgb, var(--ac) 14%, transparent);
+  stroke: var(--ac);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}

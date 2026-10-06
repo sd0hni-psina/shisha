@@ -1,0 +1,67 @@
+.wall {
+  fill: var(--wall);
+}
+
+/* "Дым": outline only, fill stays the field color (tech.md §12). */
+.outline {
+  fill: var(--field);
+  stroke: var(--tone, var(--mu));
+}
+
+.free {
+  --tone: var(--tline);
+}
+
+.outline.free {
+  fill: var(--tfree);
+}
+
+.green {
+  --tone: var(--gr);
+}
+
+.yellow {
+  --tone: var(--ye);
+}
+
+.red {
+  --tone: var(--re);
+}
+
+.outline.warn {
+  stroke: var(--re);
+}
+
+.outline.selected {
+  stroke: var(--ac);
+}
+
+.barLine {
+  stroke: var(--tone);
+  stroke-opacity: 0.5;
+}
+
+.stool {
+  fill: var(--tline);
+}
+
+.pip {
+  fill: var(--tone);
+}
+
+.label {
+  fill: var(--tx);
+  font-family: var(--fu);
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.badge {
+  fill: var(--tx);
+  opacity: 0.82;
+  font-family: var(--fu);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}

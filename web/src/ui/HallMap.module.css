@@ -1,0 +1,29 @@
+.map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--field);
+  /* Pan and pinch belong to the map, not to page scroll or browser zoom. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.field {
+  fill: var(--field);
+  stroke: var(--line);
+}
+
+.dot {
+  fill: var(--mu);
+  opacity: 0.35;
+}
+
+.object {
+  cursor: pointer;
+  outline: none;
+}
+
+.object:focus-visible {
+  outline: 2px solid var(--ac);
+}
