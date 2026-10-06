@@ -1,4 +1,4 @@
-import type { HallState } from '../api/types';
+import type { Hall, HallObject, HallState } from '../api/types';
 import { REPLY_TYPES, type ServerEnvelope } from '../ws/envelope';
 import type { WsStatus } from '../ws/client';
 
@@ -56,11 +56,38 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
   switch (env.type) {
     case 'echo':
       return { ...s, seq: env.seq, lastEcho: { payload: env.data.payload, from_staff_id: env.data.from_staff_id, seq: env.seq } };
+    case 'layout.updated': {
+      // tech.md §9 v5: the event holds every live object and the hall, so it replaces them outright.
+      const state = s.state;
+      if (state === null || env.data.hall_id !== state.hall.id) {
+        return { ...s, seq: env.seq };
+      }
+      return { ...s, seq: env.seq, state: { ...state, hall: env.data.hall, objects: env.data.objects } };
+    }
     default:
-      // Hookah, service, plan and layout events get real handlers in slices 2-5. Until then a fresh
-      // snapshot is the correct way to absorb them.
+      // Hookah, service and plan events get real handlers in slices 3-5. Until then a fresh snapshot
+      // is the correct way to absorb them.
       return { ...s, seq: env.seq, needsResync: true };
   }
+}
+
+/** What a layout request answered: saved objects, archived ids, a saved hall. */
+export type LayoutAnswer = { upsert?: HallObject[]; remove?: string[]; hall?: Hall };
+
+/**
+ * Puts a REST answer of the editor on the map at once. Its own layout.updated follows and replaces the
+ * list with the same content; until then, or while the socket is down, the map does not lag behind.
+ */
+export function withLayoutAnswer(s: HallStoreState, a: LayoutAnswer): HallStoreState {
+  const state = s.state;
+  if (state === null) {
+    return s;
+  }
+  const hall = a.hall !== undefined && a.hall.id === state.hall.id ? a.hall : state.hall;
+  const upsert = (a.upsert ?? []).filter((o) => o.hall_id === state.hall.id);
+  const gone = new Set([...(a.remove ?? []), ...upsert.map((o) => o.id)]);
+  const objects = [...state.objects.filter((o) => !gone.has(o.id)), ...upsert];
+  return { ...s, state: { ...state, hall, objects } };
 }
 
 /**

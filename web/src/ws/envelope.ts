@@ -1,4 +1,5 @@
-import type { FinishReason, HallObject, HallState, Hookah, Plan, ServiceEvent, TableStatus } from '../api/types';
+import { decodeHall, decodeHallObjects } from '../api/endpoints';
+import type { FinishReason, HallState, Hookah, LayoutUpdated, Plan, ServiceEvent, TableStatus } from '../api/types';
 
 // WS envelope of tech.md §9. The socket is a network boundary: every message is parsed from unknown
 // here before the store sees it.
@@ -27,7 +28,7 @@ export type ServerEnvelope =
     >
   | Envelope<'service.missed', { event_id: string; hookah_id: string; object_id: string; status: TableStatus }>
   | Envelope<'plan.updated', { plan: Plan }>
-  | Envelope<'layout.updated', { hall_id: string; objects: HallObject[] }>
+  | Envelope<'layout.updated', LayoutUpdated>
   | Envelope<'pong', { server_time: string }>
   | Envelope<'error', { code: string; message: string }>
   | Envelope<'echo', { payload: unknown; from_staff_id: string }>;
@@ -91,8 +92,20 @@ function dataValid(type: string, d: unknown): boolean {
       return isStr(d.code) && isStr(d.message);
     case 'echo':
       return 'payload' in d && isStr(d.from_staff_id);
+    case 'layout.updated':
+      // The store replaces its objects with this list, so every object is checked like a REST answer.
+      return isStr(d.hall_id) && decodes(() => (decodeHall(d.hall), decodeHallObjects(d.objects)));
     default:
       return true;
+  }
+}
+
+function decodes(check: () => unknown): boolean {
+  try {
+    check();
+    return true;
+  } catch {
+    return false;
   }
 }
 
