@@ -53,7 +53,7 @@ func runDevToken(ctx context.Context, a app, args []string) error {
 		return fmt.Errorf("devtoken: random: %w", err)
 	}
 	sum := sha256.Sum256(secret)
-	sessionID, err := repo.UpsertSession(ctx, pool, member.ID, "devtoken", "devtoken", hex.EncodeToString(sum[:]))
+	sessionID, err := repo.UpsertSession(ctx, pool, member.ID, "devtoken", "devtoken", hex.EncodeToString(sum[:]), time.Now())
 	if err != nil {
 		return fmt.Errorf("devtoken: %w", err)
 	}
