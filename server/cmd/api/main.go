@@ -25,8 +25,10 @@ type command func(ctx context.Context, a app, args []string) error
 
 func commands() map[string]command {
 	return map[string]command{
-		"serve":   runServe,
-		"migrate": runMigrate,
+		"serve":    runServe,
+		"migrate":  runMigrate,
+		"seed":     runSeed,
+		"devtoken": runDevToken,
 	}
 }
 

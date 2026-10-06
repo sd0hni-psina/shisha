@@ -11,8 +11,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"shisha/server/internal/auth"
 	"shisha/server/internal/httpx"
+	"shisha/server/internal/layout"
+	"shisha/server/internal/staff"
 	"shisha/server/internal/store"
+	"shisha/server/internal/venue"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -90,7 +94,17 @@ func runServe(ctx context.Context, a app, args []string) error {
 // wire builds the dependency graph: repositories → services → handlers, plus the background loops.
 // Every feature registers its routes here and nowhere else.
 func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
-	var registrars []httpx.Registrar
+	issuer := auth.NewIssuer([]byte(a.cfg.JWTSecret), a.cfg.AccessTTL)
+	guard := auth.Guard(issuer, time.Now)
+
+	staffRepo := staff.NewRepository()
+	venueRepo := venue.NewRepository()
+	layoutRepo := layout.NewRepository()
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo)
+
+	registrars := []httpx.Registrar{
+		staff.NewHandler(staffSvc, guard),
+	}
 	var runners []runner
 
 	return httpx.NewRouter(httpx.RouterConfig{
