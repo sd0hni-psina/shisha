@@ -12,6 +12,8 @@ const (
 	ReasonLength   = "length"
 	ReasonFormat   = "format"
 	ReasonTaken    = "taken"
+	// ReasonRange is a number outside its bounds, an object past the edge of the field included (v5).
+	ReasonRange = "range"
 )
 
 // Field limits of tech.md §8 v4, in characters.
