@@ -1,0 +1,5 @@
+.countdown {
+  font-family: var(--fm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
