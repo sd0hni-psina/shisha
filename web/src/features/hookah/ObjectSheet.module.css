@@ -68,9 +68,9 @@
   line-height: var(--lh);
 }
 
-/* Places as number buttons, at least a finger wide each. */
+/* Places as number buttons, wide enough for a label like «Б12» next to the button padding. */
 .places {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--target), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(calc(2 * var(--target)), 1fr));
   gap: var(--sp4);
 }
