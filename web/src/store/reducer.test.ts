@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { HallObject, HallState } from '../api/types';
+import type { HallObject, HallState, Hookah, ServiceEvent } from '../api/types';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withLayoutAnswer, type HallStoreState } from './reducer';
+import { initialHallState, reduce, withConnection, withHookahAnswer, withLayoutAnswer, type HallStoreState } from './reducer';
 
 const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: 'h' };
 
@@ -19,11 +19,11 @@ const snapshot = (seq: number, name = 'Зал'): ServerEnvelope => ({ ...base, t
 const echo = (seq: number, payload: unknown = seq): ServerEnvelope => ({ ...base, type: 'echo', seq, data: { payload, from_staff_id: 's1' } });
 const pong = (seq: number): ServerEnvelope => ({ ...base, type: 'pong', seq, data: { server_time: base.ts } });
 const error = (seq: number): ServerEnvelope => ({ ...base, type: 'error', seq, data: { code: 'not_found', message: 'x' } });
-const expired = (seq: number): ServerEnvelope => ({
+const claimed = (seq: number): ServerEnvelope => ({
   ...base,
-  type: 'hookah.expired',
+  type: 'service.claimed',
   seq,
-  data: { hookah_id: 'k', object_id: 'o', status: 'red' },
+  data: { event_id: 'e', hookah_id: 'k', claimed_by: 's1', claimed_by_name: 'Ерлан', claimed_at: base.ts },
 });
 
 const run = (envs: ServerEnvelope[], from: HallStoreState = initialHallState) => envs.reduce(reduce, from);
@@ -67,8 +67,8 @@ describe('hall reducer', () => {
     expect(s.seq).toBe(9);
   });
 
-  it('takes a snapshot for events this slice does not apply yet', () => {
-    const s = run([snapshot(5), expired(6)]);
+  it('takes a snapshot for events of slices 4 and 5', () => {
+    const s = run([snapshot(5), claimed(6)]);
     expect(s.needsResync).toBe(true);
     expect(s.seq).toBe(6);
   });
@@ -148,5 +148,164 @@ describe('withLayoutAnswer', () => {
   it('takes a saved hall of the same id', () => {
     const s = run([snapshot(5)]);
     expect(withLayoutAnswer(s, { hall: { id: 'h', venue_id: 'v', name: 'Новое', field_w: 100, field_h: 80, sort_order: 0 } }).state?.hall.name).toBe('Новое');
+  });
+});
+
+const event = (id: string, seq: number, state: ServiceEvent['state'], minute: number): ServiceEvent => ({
+  id,
+  hookah_id: 'k',
+  seq,
+  kind: 'shake',
+  title: 'Стряхните угли',
+  due_at: new Date(Date.parse('2026-09-23T18:00:00Z') + minute * 60_000).toISOString(),
+  state,
+  claimed_by: null,
+  claimed_by_name: null,
+  claimed_at: null,
+  confirmed_by: null,
+  confirmed_by_name: null,
+  confirmed_at: null,
+  confirmed_early: false,
+});
+const hookah = (id: string, objectId: string, over: Partial<Hookah> = {}): Hookah => ({
+  id,
+  object_id: objectId,
+  hall_id: 'h',
+  state: 'active',
+  started_at: '2026-09-23T18:00:00Z',
+  expires_at: '2026-09-23T19:20:00Z',
+  finished_at: null,
+  started_by: 's1',
+  started_by_name: 'Ерлан',
+  status: 'green',
+  warn_before_sec: 60,
+  grace_sec: 120,
+  events: [event('e1', 1, 'pending', 5), event('e2', 2, 'pending', 15)],
+  ...over,
+});
+const hall2 = (seq: number, hookahs: Hookah[] = []): ServerEnvelope => {
+  const s = withObjects(seq, [table('15', 0), table('22', 30)]);
+  return s.type === 'state.snapshot' ? { ...s, data: { ...s.data, hookahs } } : s;
+};
+const started = (seq: number, h: Hookah): ServerEnvelope => ({
+  ...base,
+  type: 'hookah.started',
+  seq,
+  data: { hookah: { ...h, events: [] }, events: h.events, status: h.status },
+});
+const transferred = (seq: number, to: string, id = 'k'): ServerEnvelope => ({
+  ...base,
+  type: 'hookah.transferred',
+  seq,
+  data: { hookah_id: id, from_object_id: '15', to_object_id: to, moved_by: 's2', status: 'yellow' },
+});
+const due = (seq: number, e: ServiceEvent, status: Hookah['status'] = 'yellow', id = 'k'): ServerEnvelope => ({
+  ...base,
+  type: 'service.due',
+  seq,
+  data: { event: e, hookah_id: id, object_id: '15', object_label: '15', status },
+});
+const missed = (seq: number, eventId: string): ServerEnvelope => ({
+  ...base,
+  type: 'service.missed',
+  seq,
+  data: { event_id: eventId, hookah_id: 'k', object_id: '15', status: 'green' },
+});
+const expired = (seq: number, id = 'k'): ServerEnvelope => ({ ...base, type: 'hookah.expired', seq, data: { hookah_id: id, object_id: '15', status: 'red' } });
+const finished = (seq: number, id = 'k'): ServerEnvelope => ({
+  ...base,
+  type: 'hookah.finished',
+  seq,
+  data: { hookah_id: id, object_id: '15', reason: 'guest_left', finished_by: 's2' },
+});
+
+// tech.md §9 v6: the store follows a hookah from start to finish without a snapshot in between.
+describe('hookah events in the hall reducer', () => {
+  it('builds the hookah of hookah.started from its three fields', () => {
+    const s = run([hall2(5), started(6, hookah('k', '15'))]);
+    expect(s.state?.hookahs).toEqual([hookah('k', '15')]);
+    expect(s.seq).toBe(6);
+    expect(s.needsResync).toBe(false);
+  });
+
+  it('follows a hookah through due, missed, expiry and finish', () => {
+    const fired = { ...event('e1', 1, 'due', 5) };
+    const s1 = run([hall2(5), started(6, hookah('k', '15')), due(7, fired)]);
+    expect(s1.state?.hookahs[0]?.events[0]).toEqual(fired);
+    expect(s1.state?.hookahs[0]?.status).toBe('yellow');
+
+    const s2 = run([missed(8, 'e1'), expired(9)], s1);
+    expect(s2.state?.hookahs[0]?.events[0]?.state).toBe('missed');
+    expect(s2.state?.hookahs[0]?.state).toBe('expired');
+    expect(s2.state?.hookahs[0]?.status).toBe('red');
+
+    const s3 = run([finished(10)], s2);
+    expect(s3.state?.hookahs).toEqual([]);
+    expect(s3.seq).toBe(10);
+  });
+
+  it('moves a hookah inside the hall and keeps its times', () => {
+    const s = run([hall2(5, [hookah('k', '15')]), transferred(6, '22')]);
+    expect(s.state?.hookahs).toEqual([{ ...hookah('k', '15'), object_id: '22', status: 'yellow' }]);
+  });
+
+  it('drops a hookah that moved to another hall', () => {
+    const s = run([hall2(5, [hookah('k', '15')]), transferred(6, 'v1-of-vip')]);
+    expect(s.state?.hookahs).toEqual([]);
+    expect(s.needsResync).toBe(false);
+  });
+
+  it('takes a snapshot when a hookah it does not know moves into the hall', () => {
+    const s = run([hall2(5), transferred(6, '22', 'from-vip')]);
+    expect(s.needsResync).toBe(true);
+    expect(s.seq).toBe(6);
+  });
+
+  it('skips events about a hookah the snapshot already left out', () => {
+    const before = run([hall2(5, [hookah('k', '15')])]);
+    const s = run([finished(6, 'gone'), due(7, event('x', 1, 'due', 5), 'yellow', 'gone'), expired(8, 'gone'), transferred(9, 'v1', 'gone')], before);
+    expect(s.state).toBe(before.state);
+    expect(s.seq).toBe(9);
+    expect(s.needsResync).toBe(false);
+  });
+
+  it('gives the same store when the snapshot already holds the started hookah', () => {
+    const h = hookah('k', '15');
+    const once = run([hall2(5, [h])]);
+    const again = run([started(6, h)], once);
+    expect(again.state?.hookahs).toEqual(once.state?.hookahs);
+  });
+
+  it('still asks for a snapshot on a gap before a hookah event', () => {
+    const s = run([hall2(5), started(7, hookah('k', '15'))]);
+    expect(s.needsResync).toBe(true);
+    expect(s.state?.hookahs).toEqual([]);
+  });
+});
+
+// tech.md §12 v6: the REST answer reaches the map before its WS event.
+describe('withHookahAnswer', () => {
+  it('adds a started hookah and replaces a known one', () => {
+    const s = run([hall2(5)]);
+    const added = withHookahAnswer(s, hookah('k', '15'));
+    expect(added.state?.hookahs).toEqual([hookah('k', '15')]);
+    expect(withHookahAnswer(added, hookah('k', '22')).state?.hookahs).toEqual([hookah('k', '22')]);
+    expect(added.seq).toBe(5);
+  });
+
+  it('removes a finished hookah and one that left for another hall', () => {
+    const s = run([hall2(5, [hookah('k', '15'), hookah('m', '22')])]);
+    expect(withHookahAnswer(s, hookah('k', '15', { state: 'finished', status: 'free' })).state?.hookahs.map((h) => h.id)).toEqual(['m']);
+    expect(withHookahAnswer(s, hookah('m', 'v1', { hall_id: 'vip' })).state?.hookahs.map((h) => h.id)).toEqual(['k']);
+  });
+
+  it('ignores an answer before the first snapshot', () => {
+    expect(withHookahAnswer(initialHallState, hookah('k', '15'))).toBe(initialHallState);
+  });
+
+  it('agrees with the WS event that follows', () => {
+    const s = run([hall2(5)]);
+    const h = hookah('k', '15');
+    expect(run([started(6, h)], withHookahAnswer(s, h)).state?.hookahs).toEqual(run([started(6, h)], s).state?.hookahs);
   });
 });

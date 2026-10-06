@@ -1,4 +1,4 @@
-import type { Hall, HallObject, HallState } from '../api/types';
+import type { Hall, HallObject, HallState, Hookah, ServiceEvent, TableStatus } from '../api/types';
 import { REPLY_TYPES, type ServerEnvelope } from '../ws/envelope';
 import type { WsStatus } from '../ws/client';
 
@@ -53,22 +53,99 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
     return { ...s, needsResync: true };
   }
 
+  const seq = env.seq;
+  const state = s.state;
+  if (state === null) {
+    return { ...s, seq };
+  }
   switch (env.type) {
     case 'echo':
-      return { ...s, seq: env.seq, lastEcho: { payload: env.data.payload, from_staff_id: env.data.from_staff_id, seq: env.seq } };
+      return { ...s, seq, lastEcho: { payload: env.data.payload, from_staff_id: env.data.from_staff_id, seq } };
     case 'layout.updated': {
       // tech.md §9 v5: the event holds every live object and the hall, so it replaces them outright.
-      const state = s.state;
-      if (state === null || env.data.hall_id !== state.hall.id) {
-        return { ...s, seq: env.seq };
+      if (env.data.hall_id !== state.hall.id) {
+        return { ...s, seq };
       }
-      return { ...s, seq: env.seq, state: { ...state, hall: env.data.hall, objects: env.data.objects } };
+      return { ...s, seq, state: { ...state, hall: env.data.hall, objects: env.data.objects } };
+    }
+    case 'hookah.started': {
+      // tech.md §9 v6: the list travels in events, hookah.events is empty.
+      const h: Hookah = { ...env.data.hookah, events: env.data.events, status: env.data.status };
+      if (h.hall_id !== state.hall.id) {
+        return { ...s, seq };
+      }
+      return { ...s, seq, state: { ...state, hookahs: upsertHookah(state.hookahs, h) } };
+    }
+    case 'hookah.transferred': {
+      const { hookah_id, to_object_id, status } = env.data;
+      const known = state.hookahs.some((h) => h.id === hookah_id);
+      const staysHere = state.objects.some((o) => o.id === to_object_id);
+      if (!known) {
+        // A hookah moved in from another hall: the event has no times or tasks, the snapshot has.
+        return staysHere ? { ...s, seq, needsResync: true } : { ...s, seq };
+      }
+      if (!staysHere) {
+        return { ...s, seq, state: withoutHookah(state, hookah_id) };
+      }
+      return { ...s, seq, state: withHookah(state, hookah_id, (h) => ({ ...h, object_id: to_object_id, status })) };
+    }
+    case 'hookah.expired':
+      return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => ({ ...h, state: 'expired', status: env.data.status })) };
+    case 'hookah.finished':
+      return { ...s, seq, state: withoutHookah(state, env.data.hookah_id) };
+    case 'service.due': {
+      const { event, status } = env.data;
+      return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event.id, () => event, status)) };
+    }
+    case 'service.missed': {
+      const { event_id, status } = env.data;
+      return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, (e) => ({ ...e, state: 'missed' }), status)) };
     }
     default:
-      // Hookah, service and plan events get real handlers in slices 3-5. Until then a fresh snapshot
-      // is the correct way to absorb them.
-      return { ...s, seq: env.seq, needsResync: true };
+      // service.claimed, service.confirmed and plan.updated get real handlers in slices 4 and 5 (tech.md
+      // §9 v6). Until then a fresh snapshot is the correct way to absorb them.
+      return { ...s, seq, needsResync: true };
   }
+}
+
+function upsertHookah(list: Hookah[], h: Hookah): Hookah[] {
+  return list.some((x) => x.id === h.id) ? list.map((x) => (x.id === h.id ? h : x)) : [...list, h];
+}
+
+/**
+ * Applies change to one hookah. An event about a hookah the store does not hold is skipped: the snapshot
+ * was taken after its commit and already left the hookah out (tech.md §9 v6).
+ */
+function withHookah(state: HallState, id: string, change: (h: Hookah) => Hookah): HallState {
+  if (!state.hookahs.some((h) => h.id === id)) {
+    return state;
+  }
+  return { ...state, hookahs: state.hookahs.map((h) => (h.id === id ? change(h) : h)) };
+}
+
+/** Removes one hookah; the state keeps its identity when the hookah is not there, so nothing re-renders. */
+function withoutHookah(state: HallState, id: string): HallState {
+  if (!state.hookahs.some((h) => h.id === id)) {
+    return state;
+  }
+  return { ...state, hookahs: state.hookahs.filter((h) => h.id !== id) };
+}
+
+function withEvent(h: Hookah, eventId: string, change: (e: ServiceEvent) => ServiceEvent, status: TableStatus): Hookah {
+  return { ...h, status, events: h.events.map((e) => (e.id === eventId ? change(e) : e)) };
+}
+
+/**
+ * Puts the answer of a hookah request on the map at once (tech.md §12 v6). Its own WS event follows and
+ * gives the same store; until then, or while the socket is down, the screen does not lag behind.
+ */
+export function withHookahAnswer(s: HallStoreState, h: Hookah): HallStoreState {
+  const state = s.state;
+  if (state === null) {
+    return s;
+  }
+  const gone = h.state === 'finished' || h.hall_id !== state.hall.id;
+  return { ...s, state: gone ? withoutHookah(state, h.id) : { ...state, hookahs: upsertHookah(state.hookahs, h) } };
 }
 
 /** What a layout request answered: saved objects, archived ids, a saved hall. */
