@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -38,10 +39,14 @@ func HashRefreshToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// RefreshCookies writes and clears hk_rt with the flags of tech.md §8 v4. The flags are the same in
-// every environment: Chromium and WebKit accept Secure and Domain=localhost on http://localhost.
+// RefreshCookies writes and clears hk_rt with the flags of tech.md §8 v4. Secure and Domain depend on
+// the environment: WebKit on Linux (libsoup), which Playwright runs in CI, drops a Secure cookie over
+// plain http and a cookie with Domain=localhost. Production has https and a dotted domain, so it gets both.
 type RefreshCookies struct {
+	// Domain is COOKIE_DOMAIN. A single-label name such as localhost leaves the cookie host-only.
 	Domain string
+	// Secure is on in production and whenever PUBLIC_ORIGIN is https.
+	Secure bool
 	TTL    time.Duration
 }
 
@@ -56,14 +61,19 @@ func (c RefreshCookies) Clear(w http.ResponseWriter) {
 }
 
 func (c RefreshCookies) cookie(value string, maxAge int) *http.Cookie {
-	return &http.Cookie{
+	domain := ""
+	if strings.Contains(c.Domain, ".") {
+		domain = c.Domain
+	}
+	// Secure comes from config.SecureCookies, which is always true in production.
+	return &http.Cookie{ //nolint:gosec // see above
 		Name:     RefreshCookieName,
 		Value:    value,
 		Path:     refreshCookiePath,
-		Domain:   c.Domain,
+		Domain:   domain,
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   true,
+		Secure:   c.Secure,
 		SameSite: http.SameSiteLaxMode,
 	}
 }

@@ -29,7 +29,7 @@ func TestNewRefreshTokenIs32RandomBytesWithItsHash(t *testing.T) {
 
 // tech.md §8: HttpOnly, Secure, SameSite=Lax, Path=/api/v1/auth, 90 days, domain from COOKIE_DOMAIN.
 func TestRefreshCookieFlags(t *testing.T) {
-	cookies := auth.RefreshCookies{Domain: "timer.example.kz", TTL: 2160 * time.Hour}
+	cookies := auth.RefreshCookies{Domain: "timer.example.kz", Secure: true, TTL: 2160 * time.Hour}
 	rec := httptest.NewRecorder()
 	cookies.Set(rec, "tok")
 
@@ -39,9 +39,23 @@ func TestRefreshCookieFlags(t *testing.T) {
 	}
 }
 
+// tech.md §8 v4: WebKit on Linux drops Secure over http and Domain=localhost, so a local http
+// origin gets a host-only cookie without Secure.
+func TestRefreshCookieOnALocalHTTPOrigin(t *testing.T) {
+	rec := httptest.NewRecorder()
+	auth.RefreshCookies{Domain: "localhost", Secure: false, TTL: time.Hour}.Set(rec, "tok")
+
+	header := rec.Header().Get("Set-Cookie")
+	require.NotContains(t, header, "Domain=")
+	require.NotContains(t, header, "Secure")
+	for _, part := range []string{"hk_rt=tok", "Path=/api/v1/auth", "HttpOnly", "SameSite=Lax"} {
+		require.Contains(t, header, part)
+	}
+}
+
 func TestClearedRefreshCookieExpiresWithTheSameScope(t *testing.T) {
 	rec := httptest.NewRecorder()
-	auth.RefreshCookies{Domain: "localhost", TTL: time.Hour}.Clear(rec)
+	auth.RefreshCookies{Domain: "timer.example.kz", Secure: true, TTL: time.Hour}.Clear(rec)
 
 	c := rec.Result().Cookies()
 	require.Len(t, c, 1)
@@ -49,7 +63,7 @@ func TestClearedRefreshCookieExpiresWithTheSameScope(t *testing.T) {
 	require.Empty(t, c[0].Value)
 	require.Negative(t, c[0].MaxAge)
 	require.Equal(t, "/api/v1/auth", c[0].Path)
-	require.Equal(t, "localhost", c[0].Domain)
+	require.Equal(t, "timer.example.kz", c[0].Domain)
 	require.True(t, c[0].Secure)
 	require.True(t, c[0].HttpOnly)
 }

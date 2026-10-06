@@ -76,14 +76,15 @@ func New(t *testing.T) *Env {
 	issuer := auth.NewIssuer(Secret, AccessTTL)
 	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, clock.Now)
 	return &Env{
-		Pool:    pool,
-		Seed:    res,
-		Clock:   clock,
-		Issuer:  issuer,
-		Staff:   svc,
-		Venues:  venue.NewService(pool, venue.NewRepository(), clock.Now),
-		Guard:   auth.Guard(issuer, clock.Now, svc),
-		Cookies: auth.RefreshCookies{Domain: "localhost", TTL: RefreshTTL},
+		Pool:   pool,
+		Seed:   res,
+		Clock:  clock,
+		Issuer: issuer,
+		Staff:  svc,
+		Venues: venue.NewService(pool, venue.NewRepository(), clock.Now),
+		Guard:  auth.Guard(issuer, clock.Now, svc),
+		// Production flags: the API tests check Secure and the domain as a deployed server sets them.
+		Cookies: auth.RefreshCookies{Domain: "timer.example.kz", Secure: true, TTL: RefreshTTL},
 	}
 }
 

@@ -49,6 +49,12 @@ type Config struct {
 // IsProd reports whether the strict production rules apply.
 func (c Config) IsProd() bool { return c.AppEnv == EnvProd }
 
+// SecureCookies reports whether hk_rt carries Secure (tech.md §8 v4): always in production, and in
+// dev or test only behind https, since browsers may drop a Secure cookie set over plain http.
+func (c Config) SecureCookies() bool {
+	return c.IsProd() || strings.HasPrefix(c.PublicOrigin, "https://")
+}
+
 // Development defaults mirror .env.example, except PUBLIC_ORIGIN, which points at the Vite dev server.
 // Production never falls back to them for required keys and rejects the dev secret.
 var devDefaults = map[string]string{ //nolint:gosec // local development credentials from .env.example, refused in prod

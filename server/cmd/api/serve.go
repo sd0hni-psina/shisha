@@ -102,7 +102,7 @@ func runServe(ctx context.Context, a app, args []string) error {
 // Every feature registers its routes here and nowhere else.
 func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	issuer := auth.NewIssuer([]byte(a.cfg.JWTSecret), a.cfg.AccessTTL)
-	cookies := auth.RefreshCookies{Domain: a.cfg.CookieDomain, TTL: a.cfg.RefreshTTL}
+	cookies := auth.RefreshCookies{Domain: a.cfg.CookieDomain, Secure: a.cfg.SecureCookies(), TTL: a.cfg.RefreshTTL}
 
 	staffRepo := staff.NewRepository()
 	venueRepo := venue.NewRepository()

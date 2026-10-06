@@ -132,3 +132,25 @@ func TestProductionDoesNotFallBackToDevelopmentDefaults(t *testing.T) {
 	require.Equal(t, "postgres://u:p@db:5432/hookah", cfg.DatabaseURL)
 	require.True(t, cfg.IsProd())
 }
+
+// tech.md §8 v4: hk_rt is Secure in production and behind https, plain on a local http origin.
+func TestSecureCookies(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"production is always secure", validProd(), true},
+		{"production keeps Secure even with a misconfigured http origin", with(validProd(), "PUBLIC_ORIGIN", "http://timer.example.kz"), true},
+		{"dev behind https is secure", map[string]string{"PUBLIC_ORIGIN": "https://dev.example.kz"}, true},
+		{"dev on plain http is not", map[string]string{}, false},
+		{"test on localhost is not", map[string]string{"APP_ENV": "test", "PUBLIC_ORIGIN": "http://localhost:4173"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := config.Load(env(tc.env))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.SecureCookies())
+		})
+	}
+}
