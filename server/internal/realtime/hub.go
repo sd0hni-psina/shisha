@@ -1,0 +1,179 @@
+package realtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+
+	"shisha/server/internal/domain"
+)
+
+// Broadcaster is the seam services publish through. The in-process Hub implements it now;
+// horizontal scaling later puts Postgres LISTEN/NOTIFY behind the same interface (tech.md §4).
+type Broadcaster interface {
+	Publish(venueID, hallID, eventType string, data any)
+}
+
+// Snapshotter builds the hall state a subscriber starts from. It returns domain.ErrNotFound for a
+// hall outside the venue.
+type Snapshotter interface {
+	HallState(ctx context.Context, venueID, hallID string, now time.Time) (domain.HallState, error)
+}
+
+type room struct {
+	venueID string
+	seq     int64
+	members map[*Client]struct{}
+}
+
+// Hub keeps rooms per hall. Each room has its own seq (tech.md §9 v3): an event of hall B never
+// looks like a gap to a client of hall A.
+type Hub struct {
+	mu     sync.Mutex
+	rooms  map[string]*room
+	clock  func() time.Time
+	logger *slog.Logger
+}
+
+var _ Broadcaster = (*Hub)(nil)
+
+func NewHub(clock func() time.Time, logger *slog.Logger) *Hub {
+	return &Hub{rooms: map[string]*room{}, clock: clock, logger: logger}
+}
+
+func (h *Hub) roomLocked(venueID, hallID string) *room {
+	r, ok := h.rooms[hallID]
+	if !ok {
+		r = &room{venueID: venueID, members: map[*Client]struct{}{}}
+		h.rooms[hallID] = r
+	}
+	return r
+}
+
+func (h *Hub) envelope(eventType string, seq int64, venueID, hallID string, data any) ([]byte, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, fmt.Errorf("marshal %s data: %w", eventType, err)
+	}
+	env := Envelope{V: Version, Type: eventType, Seq: seq, TS: h.clock().UTC(), VenueID: venueID, Data: raw}
+	if hallID != "" {
+		env.HallID = &hallID
+	}
+	b, err := json.Marshal(env)
+	if err != nil {
+		return nil, fmt.Errorf("marshal %s envelope: %w", eventType, err)
+	}
+	return b, nil
+}
+
+// Publish broadcasts to one hall room and advances that room's seq by one.
+func (h *Hub) Publish(venueID, hallID, eventType string, data any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.roomLocked(venueID, hallID)
+	msg, err := h.envelope(eventType, r.seq+1, venueID, hallID, data)
+	if err != nil {
+		// A payload that does not marshal is a programming error; the seq stays put so clients see no gap.
+		h.logger.Error("publish dropped", "type", eventType, "hall_id", hallID, "err", err)
+		return
+	}
+	r.seq++
+	for c := range r.members {
+		c.deliver(msg)
+	}
+}
+
+// Seq is the current seq of a hall room, 0 for a room nobody touched yet.
+func (h *Hub) Seq(hallID string) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r, ok := h.rooms[hallID]; ok {
+		return r.seq
+	}
+	return 0
+}
+
+// Subscribe moves c into the hall room and sends it state.snapshot followed by every broadcast
+// published while the snapshot was being built. The snapshot carries the seq it was taken at;
+// whatever comes after it has a larger seq (tech.md §9 v3).
+func (h *Hub) Subscribe(ctx context.Context, c *Client, hallID string, snap Snapshotter) error {
+	h.mu.Lock()
+	h.leaveLocked(c)
+	r := h.roomLocked(c.VenueID, hallID)
+	r.members[c] = struct{}{}
+	c.startSnapshot(hallID)
+	seq := r.seq
+	h.mu.Unlock()
+
+	state, err := snap.HallState(ctx, c.VenueID, hallID, h.clock())
+	if err != nil {
+		h.mu.Lock()
+		h.leaveLocked(c)
+		h.mu.Unlock()
+		c.abortSnapshot()
+		return fmt.Errorf("subscribe %s: %w", hallID, err)
+	}
+
+	h.mu.Lock()
+	state.StaffOnline = r.staffOnline()
+	h.mu.Unlock()
+
+	msg, err := h.envelope(TypeStateSnapshot, seq, c.VenueID, hallID, state)
+	if err != nil {
+		h.mu.Lock()
+		h.leaveLocked(c)
+		h.mu.Unlock()
+		c.abortSnapshot()
+		return fmt.Errorf("subscribe %s: %w", hallID, err)
+	}
+	c.finishSnapshot(msg)
+	return nil
+}
+
+// Reply sends one message to one connection with its room's current seq; it never advances the seq.
+func (h *Hub) Reply(c *Client, eventType string, data any) {
+	hallID := c.HallID()
+	seq := h.Seq(hallID)
+	msg, err := h.envelope(eventType, seq, c.VenueID, hallID, data)
+	if err != nil {
+		h.logger.Error("reply dropped", "type", eventType, "err", err)
+		return
+	}
+	c.deliver(msg)
+}
+
+// Leave removes c from its room, on disconnect.
+func (h *Hub) Leave(c *Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.leaveLocked(c)
+}
+
+func (h *Hub) leaveLocked(c *Client) {
+	for _, r := range h.rooms {
+		delete(r.members, c)
+	}
+}
+
+// staffOnline lists each staff member once, however many devices they have in the room.
+func (r *room) staffOnline() []domain.StaffOnline {
+	seen := map[string]domain.StaffOnline{}
+	for c := range r.members {
+		seen[c.StaffID] = domain.StaffOnline{ID: c.StaffID, DisplayName: c.DisplayName}
+	}
+	out := make([]domain.StaffOnline, 0, len(seen))
+	for _, s := range seen {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].DisplayName != out[j].DisplayName {
+			return out[i].DisplayName < out[j].DisplayName
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
