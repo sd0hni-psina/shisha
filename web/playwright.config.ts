@@ -22,7 +22,9 @@ export default defineConfig({
     timeout: 180_000,
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Full Chromium in new headless mode: the slim headless shell denies notifications, and the push
+    // tests need them.
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
 });
