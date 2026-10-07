@@ -23,6 +23,8 @@ export default defineConfig({
       injectManifest: {
         // Shell, fonts, icons and sound only. /api never lands in dist, so it is never precached.
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest,wav}'],
+        // iOS reads its launch screen once, at install; a megabyte of them would slow the worker install.
+        globIgnores: ['splash/**'],
       },
       devOptions: { enabled: false },
     }),
