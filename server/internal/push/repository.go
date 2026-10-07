@@ -11,10 +11,10 @@ import (
 
 // Delivery statuses of tech.md §6 push_deliveries.status.
 const (
-	StatusQueued  = "queued"
-	StatusSent    = "sent"
-	StatusFailed  = "failed"
-	StatusExpired = "expired"
+	StatusQueued  = string(domain.DeliveryQueued)
+	StatusSent    = string(domain.DeliverySent)
+	StatusFailed  = string(domain.DeliveryFailed)
+	StatusExpired = string(domain.DeliveryExpired)
 )
 
 // Repository is SQL and mapping only.
@@ -47,6 +47,7 @@ func (r *Repository) EnqueueForEvent(ctx context.Context, q store.Querier, event
 type Delivery struct {
 	ID          string
 	Attempt     int
+	Retries     int
 	Sub         Subscription
 	SubID       string
 	EventID     string
@@ -62,10 +63,11 @@ type Delivery struct {
 	ObjectKind  domain.ObjectKind
 }
 
-// ClaimQueued locks up to limit queued deliveries, oldest first; a parallel worker skips them.
-func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, limit int) ([]Delivery, error) {
+// ClaimQueued locks up to limit queued deliveries whose retry time has come, oldest first; a parallel
+// worker skips them.
+func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, now time.Time, limit int) ([]Delivery, error) {
 	rows, err := q.Query(ctx, `
-		select d.id, d.attempt, ps.id, ps.endpoint, ps.p256dh, ps.auth,
+		select d.id, d.attempt, d.retries, ps.id, ps.endpoint, ps.p256dh, ps.auth,
 		       e.id, e.state, e.kind, e.title, e.due_at,
 		       h.id, h.state, h.hall_id, t.id, t.label, t.kind
 		from push_deliveries d
@@ -73,10 +75,10 @@ func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, limit int
 		join service_events e on e.id = d.service_event_id
 		join hookahs h on h.id = e.hookah_id
 		join tables t on t.id = h.table_id
-		where d.status = 'queued'
+		where d.status = 'queued' and (d.retry_at is null or d.retry_at <= $2)
 		order by d.created_at, d.id
 		for update of d skip locked
-		limit $1`, limit)
+		limit $1`, limit, now)
 	if err != nil {
 		return nil, fmt.Errorf("claim queued pushes: %w", err)
 	}
@@ -84,7 +86,7 @@ func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, limit int
 	var out []Delivery
 	for rows.Next() {
 		var d Delivery
-		if err := rows.Scan(&d.ID, &d.Attempt, &d.SubID, &d.Sub.Endpoint, &d.Sub.P256dh, &d.Sub.Auth,
+		if err := rows.Scan(&d.ID, &d.Attempt, &d.Retries, &d.SubID, &d.Sub.Endpoint, &d.Sub.P256dh, &d.Sub.Auth,
 			&d.EventID, &d.EventState, &d.EventKind, &d.EventTitle, &d.DueAt,
 			&d.HookahID, &d.HookahState, &d.HallID, &d.ObjectID, &d.ObjectLabel, &d.ObjectKind); err != nil {
 			return nil, fmt.Errorf("scan delivery: %w", err)
@@ -97,13 +99,28 @@ func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, limit int
 	return out, nil
 }
 
-// Mark records the outcome of one delivery. httpStatus 0 and errText "" store NULL.
-func (r *Repository) Mark(ctx context.Context, q store.Querier, deliveryID, status string, httpStatus int, errText string) error {
+// Mark records the final outcome of one delivery. httpStatus 0 and errText "" store NULL; a sent delivery
+// gets sent_at.
+func (r *Repository) Mark(ctx context.Context, q store.Querier, deliveryID, status string, httpStatus int, errText string, now time.Time) error {
 	_, err := q.Exec(ctx, `
-		update push_deliveries set status = $2, http_status = nullif($3, 0), error = nullif($4, '')
-		where id = $1`, deliveryID, status, httpStatus, errText)
+		update push_deliveries
+		   set status = $2, http_status = nullif($3, 0), error = nullif($4, ''),
+		       sent_at = case when $2 = 'sent' then $5::timestamptz else sent_at end
+		where id = $1`, deliveryID, status, httpStatus, errText, now)
 	if err != nil {
 		return fmt.Errorf("mark delivery %s %s: %w", deliveryID, status, err)
+	}
+	return nil
+}
+
+// Retry keeps a delivery queued until retryAt and counts the retry, with the answer that caused it.
+func (r *Repository) Retry(ctx context.Context, q store.Querier, deliveryID string, retryAt time.Time, httpStatus int, errText string) error {
+	_, err := q.Exec(ctx, `
+		update push_deliveries
+		   set retries = retries + 1, retry_at = $2, http_status = nullif($3, 0), error = nullif($4, '')
+		where id = $1 and status = 'queued'`, deliveryID, retryAt, httpStatus, errText)
+	if err != nil {
+		return fmt.Errorf("retry delivery %s: %w", deliveryID, err)
 	}
 	return nil
 }
@@ -158,4 +175,19 @@ func (r *Repository) ExpireSessionSubscription(ctx context.Context, q store.Quer
 		return fmt.Errorf("expire subscription of session %s: %w", sessionID, err)
 	}
 	return nil
+}
+
+// SessionState answers GET /push/subscriptions/current (tech.md §8 v7): whether the session has a live
+// subscription, and when the push service last took a push for any subscription of the session.
+func (r *Repository) SessionState(ctx context.Context, q store.Querier, sessionID string) (domain.PushState, error) {
+	var st domain.PushState
+	err := q.QueryRow(ctx, `
+		select exists (select 1 from push_subscriptions where session_id = $1 and expired_at is null),
+		       (select max(d.sent_at) from push_deliveries d
+		          join push_subscriptions ps on ps.id = d.subscription_id
+		         where ps.session_id = $1 and d.status = 'sent')`, sessionID).Scan(&st.Subscribed, &st.LastSentAt)
+	if err != nil {
+		return domain.PushState{}, fmt.Errorf("push state of session %s: %w", sessionID, err)
+	}
+	return st, nil
 }

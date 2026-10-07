@@ -123,7 +123,28 @@ func TestWorkerSendsEachDeliveryOnce(t *testing.T) {
 	require.Equal(t, http.StatusCreated, httpStatus)
 }
 
-// tech.md §10: 404/410 expire the subscription and the rest still get their push; 429 is a failure.
+// deliveryRow is one delivery of the event to one endpoint as the worker left it.
+type deliveryRow struct {
+	Status     string
+	Retries    int
+	RetryAt    *time.Time
+	SentAt     *time.Time
+	HTTPStatus *int
+	Error      *string
+}
+
+func delivery1(ctx context.Context, t *testing.T, pool *pgxpool.Pool, eventID, endpoint string) deliveryRow {
+	t.Helper()
+	var d deliveryRow
+	require.NoError(t, pool.QueryRow(ctx, `
+		select d.status, d.retries, d.retry_at, d.sent_at, d.http_status, d.error
+		from push_deliveries d join push_subscriptions ps on ps.id = d.subscription_id
+		where d.service_event_id = $1 and ps.endpoint = $2 and d.attempt = 1`, eventID, endpoint).
+		Scan(&d.Status, &d.Retries, &d.RetryAt, &d.SentAt, &d.HTTPStatus, &d.Error))
+	return d
+}
+
+// tech.md §10: 404/410 expire the subscription and the rest still get their push; a 429 waits for a retry.
 func TestWorkerHandlesPushServiceErrors(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
@@ -136,22 +157,86 @@ func TestWorkerHandlesPushServiceErrors(t *testing.T) {
 
 	got, err := w.Tick(ctx, seedNow)
 	require.NoError(t, err)
-	require.Equal(t, push.TickResult{Sent: 1, Failed: 1, Expired: 1}, got)
-	require.Equal(t, map[string]string{endpoint1: "expired", endpoint2: "failed", endpoint3: "sent"}, statuses(ctx, t, pool, ev.EventID))
+	require.Equal(t, push.TickResult{Sent: 1, Retried: 1, Expired: 1}, got)
+	require.Equal(t, map[string]string{endpoint1: "expired", endpoint2: "queued", endpoint3: "sent"}, statuses(ctx, t, pool, ev.EventID))
 
 	var expiredAt *time.Time
 	require.NoError(t, pool.QueryRow(ctx, `select expired_at from push_subscriptions where endpoint = $1`, endpoint1).Scan(&expiredAt))
 	require.NotNil(t, expiredAt)
 	require.True(t, expiredAt.Equal(seedNow))
 
-	var code int
-	require.NoError(t, pool.QueryRow(ctx, `
-		select d.http_status from push_deliveries d join push_subscriptions ps on ps.id = d.subscription_id
-		where ps.endpoint = $1`, endpoint2).Scan(&code))
-	require.Equal(t, http.StatusTooManyRequests, code)
+	waiting := delivery1(ctx, t, pool, ev.EventID, endpoint2)
+	require.Equal(t, 1, waiting.Retries)
+	require.True(t, waiting.RetryAt.Equal(seedNow.Add(5*time.Second)))
+	require.Equal(t, http.StatusTooManyRequests, *waiting.HTTPStatus)
+	require.Nil(t, waiting.SentAt)
+
+	sent := delivery1(ctx, t, pool, ev.EventID, endpoint3)
+	require.True(t, sent.SentAt.Equal(seedNow), "sent_at feeds the last sent push of the profile")
 }
 
-func TestWorkerRecordsTransportFailures(t *testing.T) {
+// tech.md §7 v7: 429 and 5xx retry after 5, 15 and 45 seconds, then give up.
+func TestWorkerRetriesAfterFiveFifteenAndFortyFiveSecondsThenGivesUp(t *testing.T) {
+	ctx := t.Context()
+	pool, res, ev := dueEvent(t)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	require.NoError(t, err)
+	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
+	fake.Respond(endpoint2, http.StatusTooManyRequests)
+	w := newWorker(pool, fake)
+
+	tick := func(at time.Duration) push.TickResult {
+		t.Helper()
+		got, err := w.Tick(ctx, seedNow.Add(at))
+		require.NoError(t, err)
+		return got
+	}
+	require.Equal(t, push.TickResult{Sent: 2, Retried: 1}, tick(0))
+	require.Equal(t, push.TickResult{}, tick(4*time.Second), "not before retry_at")
+
+	fake.Respond(endpoint2, http.StatusServiceUnavailable)
+	require.Equal(t, push.TickResult{Retried: 1}, tick(5*time.Second))
+	d := delivery1(ctx, t, pool, ev.EventID, endpoint2)
+	require.Equal(t, 2, d.Retries)
+	require.True(t, d.RetryAt.Equal(seedNow.Add(20*time.Second)), "15 s after the second answer")
+
+	require.Equal(t, push.TickResult{}, tick(19*time.Second))
+	require.Equal(t, push.TickResult{Retried: 1}, tick(20*time.Second))
+	d = delivery1(ctx, t, pool, ev.EventID, endpoint2)
+	require.Equal(t, 3, d.Retries)
+	require.True(t, d.RetryAt.Equal(seedNow.Add(65*time.Second)), "45 s after the third answer")
+
+	require.Equal(t, push.TickResult{Failed: 1}, tick(65*time.Second))
+	d = delivery1(ctx, t, pool, ev.EventID, endpoint2)
+	require.Equal(t, "failed", d.Status)
+	require.Equal(t, http.StatusServiceUnavailable, *d.HTTPStatus)
+	require.Equal(t, push.TickResult{}, tick(10*time.Minute), "a failed delivery stays failed")
+}
+
+func TestWorkerDeliversOnARetry(t *testing.T) {
+	ctx := t.Context()
+	pool, res, ev := dueEvent(t)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	require.NoError(t, err)
+	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
+	fake.Respond(endpoint2, http.StatusInternalServerError)
+	w := newWorker(pool, fake)
+	_, err = w.Tick(ctx, seedNow)
+	require.NoError(t, err)
+
+	fake.Respond(endpoint2, http.StatusCreated)
+	got, err := w.Tick(ctx, seedNow.Add(5*time.Second))
+	require.NoError(t, err)
+	require.Equal(t, push.TickResult{Sent: 1}, got)
+	d := delivery1(ctx, t, pool, ev.EventID, endpoint2)
+	require.Equal(t, "sent", d.Status)
+	require.Equal(t, 1, d.Retries)
+	require.True(t, d.SentAt.Equal(seedNow.Add(5*time.Second)))
+	require.Len(t, fake.Sent(), 3, "every device got the push once")
+}
+
+// A timeout or a broken connection is retried like a 5xx (tech.md §7 v7).
+func TestWorkerRetriesTransportFailures(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
 	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
@@ -161,12 +246,52 @@ func TestWorkerRecordsTransportFailures(t *testing.T) {
 
 	got, err := newWorker(pool, fake).Tick(ctx, seedNow)
 	require.NoError(t, err)
+	require.Equal(t, push.TickResult{Sent: 2, Retried: 1}, got)
+	d := delivery1(ctx, t, pool, ev.EventID, endpoint3)
+	require.Equal(t, "queued", d.Status)
+	require.Equal(t, 1, d.Retries)
+	require.Nil(t, d.HTTPStatus)
+	require.Contains(t, *d.Error, "i/o timeout")
+}
+
+// Other 4xx mean a request to fix, not to repeat.
+func TestWorkerGivesUpOnOtherClientErrors(t *testing.T) {
+	ctx := t.Context()
+	pool, res, ev := dueEvent(t)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	require.NoError(t, err)
+	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
+	fake.Respond(endpoint1, http.StatusForbidden)
+
+	got, err := newWorker(pool, fake).Tick(ctx, seedNow)
+	require.NoError(t, err)
 	require.Equal(t, push.TickResult{Sent: 2, Failed: 1}, got)
-	var errText string
-	require.NoError(t, pool.QueryRow(ctx, `
-		select d.error from push_deliveries d join push_subscriptions ps on ps.id = d.subscription_id
-		where ps.endpoint = $1`, endpoint3).Scan(&errText))
-	require.Contains(t, errText, "i/o timeout")
+	d := delivery1(ctx, t, pool, ev.EventID, endpoint1)
+	require.Equal(t, "failed", d.Status)
+	require.Equal(t, 0, d.Retries)
+}
+
+// A retry waits; a task settled meanwhile is never pushed late.
+func TestWorkerDropsARetryOfASettledTask(t *testing.T) {
+	ctx := t.Context()
+	pool, res, ev := dueEvent(t)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	require.NoError(t, err)
+	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
+	fake.Respond(endpoint2, http.StatusTooManyRequests)
+	w := newWorker(pool, fake)
+	_, err = w.Tick(ctx, seedNow)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `update service_events set state = 'confirmed', confirmed_at = $2 where id = $1`, ev.EventID, seedNow)
+	require.NoError(t, err)
+	fake.Respond(endpoint2, http.StatusCreated)
+	got, err := w.Tick(ctx, seedNow.Add(5*time.Second))
+	require.NoError(t, err)
+	require.Equal(t, push.TickResult{Skipped: 1}, got)
+	d := delivery1(ctx, t, pool, ev.EventID, endpoint2)
+	require.Equal(t, "failed", d.Status)
+	require.Equal(t, "event_not_due", *d.Error)
 }
 
 func TestWorkerDoesNotPushASettledTask(t *testing.T) {

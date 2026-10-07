@@ -287,6 +287,13 @@ type PushSubscriptionInput struct {
 	Standalone *bool    `json:"standalone"`
 }
 
+// PushState answers GET /push/subscriptions/current (tech.md §11 v7). LastSentAt is null until the push
+// service took a push for this session.
+type PushState struct {
+	Subscribed bool       `json:"subscribed"`
+	LastSentAt *time.Time `json:"last_sent_at"`
+}
+
 // HallObject is a table, bar seat or partition on a hall map (tech.md §11 HallObject).
 type HallObject struct {
 	ID       string     `json:"id"`

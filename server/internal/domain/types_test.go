@@ -55,6 +55,7 @@ func TestWireTypesHaveTheKeysOfTheSpec(t *testing.T) {
 		{"AccessToken", domain.AccessToken{}, sorted("access_token")},
 		{"JoinCode", domain.JoinCode{}, sorted("join_code")},
 		{"PushSubscriptionInput", domain.PushSubscriptionInput{}, sorted("endpoint", "keys", "standalone")},
+		{"PushState", domain.PushState{}, sorted("subscribed", "last_sent_at")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
