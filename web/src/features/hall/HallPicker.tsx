@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 
+import type { Hall } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
 import { storeSelectedHall } from '../../store/prefs';
@@ -8,6 +9,9 @@ import { Badge, Card, Sheet } from '../../ui';
 import styles from './HallPicker.module.css';
 
 const t = ru.hall.picker;
+// One empty list for every render: a fresh [] from the selector would look like a new store state each
+// time and loop the render while GET /me is still on its way.
+const NO_HALLS: readonly Hall[] = [];
 
 type Props = { open: boolean; current: string; onClose: () => void };
 
@@ -17,7 +21,7 @@ type Props = { open: boolean; current: string; onClose: () => void };
  */
 export function HallPicker({ open, current, onClose }: Props) {
   const navigate = useNavigate();
-  const halls = useMeStore((s) => s.me?.halls ?? []);
+  const halls = useMeStore((s) => s.me?.halls ?? NO_HALLS);
   const load = useMeStore((s) => s.load);
 
   useEffect(() => {
