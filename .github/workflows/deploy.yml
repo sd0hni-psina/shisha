@@ -76,8 +76,9 @@ jobs:
           mv releases/docker-compose.yml releases/Caddyfile .
           gunzip -c releases/api-image.tar.gz | docker load
           docker compose up -d --wait postgres
-          # The new image migrates before it serves traffic.
-          docker compose run --rm --no-deps api migrate
+          # The new image migrates before it serves traffic. stdin is closed: compose run would otherwise
+          # read the rest of this heredoc as its input and the script would stop right after the migration.
+          docker compose run --rm --no-deps -T api migrate </dev/null
           # Swap the static build in one rename: Caddy never serves a half-copied dist.
           mkdir -p web
           rm -rf web/dist.new web/dist.old
@@ -86,9 +87,9 @@ jobs:
           if [ -d web/dist ]; then mv web/dist web/dist.old; fi
           mv web/dist.new web/dist
           rm -rf web/dist.old
-          docker compose --profile vps up -d --no-build --remove-orphans
+          docker compose --profile vps up -d --no-build --remove-orphans </dev/null
           rm -f releases/api-image.tar.gz releases/web-dist.tar.gz
-          docker image prune -f
+          docker image prune -f </dev/null
           REMOTE
 
       - name: wait for /healthz
