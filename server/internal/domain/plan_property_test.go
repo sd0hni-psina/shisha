@@ -21,9 +21,9 @@ func validPlan(t *rapid.T) domain.Plan {
 	expireOffset := rapid.IntRange(120, 86400).Draw(t, "expire_offset")
 	steps := make([]domain.PlanStep, 0, n+1)
 	for i := 0; i < n; i++ {
+		// A leading letter keeps the title non-empty after the trim of §7 v8.
 		s := domain.PlanStep{
 			Kind:      rapid.SampledFrom(serviceKinds).Draw(t, "kind"),
-			// A leading letter keeps the title non-empty after the trim of §7 v8.
 			Title:     "Т" + rapid.StringN(0, 119, -1).Draw(t, "title"),
 			OffsetSec: rapid.IntRange(60, expireOffset-1).Draw(t, "offset"),
 		}
