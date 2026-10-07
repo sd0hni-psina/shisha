@@ -195,7 +195,7 @@ test.describe('in Chromium', () => {
   });
 
   // tech.md §17 slice 4: with the app open the master gets a banner with a sound, not a second notification.
-  test('an open app turns a push into a banner instead of a notification', async ({ browser, request }) => {
+  test('an open app turns a push into a banner, and the profile records its arrival', async ({ browser, request }) => {
     const hall = await freshHall(request);
     const a = await master(browser, hall, ['notifications']);
     try {
@@ -218,6 +218,12 @@ test.describe('in Chromium', () => {
       const shown = await worker(context).evaluate(() => JSON.parse(JSON.stringify((self as unknown as WorkerScope).shown ?? [])) as Json[]);
       // Shown for the browser's rules, silently, and closed at once by tag.
       expect(shown).toEqual([expect.objectContaining({ title: pushFixture.payload.title, tag: pushFixture.payload.tag, silent: true })]);
+
+      // tech.md §17 slice 4: the profile shows when a push last reached this device.
+      await a.page.goto('/settings/profile');
+      const received = a.page.getByText(ru.push.lastReceived, { exact: true }).locator('xpath=following-sibling::dd[1]');
+      await expect(received).toHaveText(/^\d\d\.\d\d \d\d:\d\d$/);
+      await expect(a.page.getByText(ru.push.lastSent, { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText(ru.push.never);
     } finally {
       await a.page.context().close();
     }
