@@ -138,6 +138,8 @@ export const ru = {
       shapeCircle: 'Круг',
       shapeSquare: 'Квадрат',
       shapeRect: 'Прямоуг.',
+      missedAfter: 'Пропущено после срока, мин',
+      missedError: 'Должно быть больше, чем «Красный после срока»',
     },
   },
   // Entry route and the guards around the screens that need an installed app and a session.

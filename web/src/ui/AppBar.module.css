@@ -33,6 +33,56 @@
   white-space: nowrap;
 }
 
+.heading {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.titleButton {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--target);
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.titleButton:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: var(--sp1);
+  border-radius: var(--rs);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.titleButton .title,
+.titleButton .subtitle {
+  display: block;
+  max-width: 100%;
+}
+
+.chevron {
+  display: flex;
+  flex: none;
+  color: var(--mu);
+}
+
 .spacer {
   flex: 1;
 }
