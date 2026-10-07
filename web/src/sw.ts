@@ -3,8 +3,13 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 
 import { ru } from './i18n/ru';
+import { isNotificationAction, runNotificationAction } from './push/action';
 import { applyBadge } from './push/badge';
-import { parsePushPayload, resolveDeepLink, type PushAction } from './push/payload';
+import { REFRESH_LOCK, withLock } from './push/lock';
+import { PUSH_MESSAGE, type PushMessage } from './push/notifications';
+import { parsePushData, parsePushPayload, resolveDeepLink, type PushAction, type PushPayload } from './push/payload';
+import { recordReceipt } from './push/receipt';
+import { deviceNow } from './ws/clock';
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -50,6 +55,44 @@ function readJson(data: PushMessageData | null): unknown {
   }
 }
 
+/** Windows of the app the master looks at right now. */
+async function visibleWindows(): Promise<WindowClient[]> {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return windows.filter((c) => c.visibilityState === 'visible');
+}
+
+async function showTask(payload: PushPayload): Promise<void> {
+  const visible = await visibleWindows();
+  const options: ShowOptions = {
+    body: payload.body,
+    // One notification per event: a repeat replaces the previous one instead of stacking (CLAUDE.md §7).
+    tag: payload.tag,
+    renotify: true,
+    data: payload.data,
+    icon: ICON,
+    badge: BADGE,
+    silent: visible.length > 0,
+  };
+  // iOS has no notification buttons; Android shows them as an extra path, never the only one.
+  if (payload.actions !== undefined && maxActions() > 0) {
+    options.actions = payload.actions;
+  }
+  // Safari revokes a subscription after pushes that show nothing, and Chrome shows its own notice instead,
+  // so the notification is always shown. With the app on screen it closes at once and the page raises its
+  // banner and sound: no duplicate (tech.md §10 v7).
+  await self.registration.showNotification(payload.title, options);
+  if (visible.length === 0) {
+    return;
+  }
+  for (const n of await self.registration.getNotifications({ tag: payload.tag })) {
+    n.close();
+  }
+  const message: PushMessage = { type: PUSH_MESSAGE, payload };
+  for (const c of visible) {
+    c.postMessage(message);
+  }
+}
+
 async function showPush(data: PushMessageData | null): Promise<void> {
   const payload = parsePushPayload(readJson(data));
   if (payload === null) {
@@ -61,21 +104,10 @@ async function showPush(data: PushMessageData | null): Promise<void> {
       tag: 'push-fallback',
     });
   } else {
-    const options: ShowOptions = {
-      body: payload.body,
-      // One notification per event: a repeat replaces the previous one instead of stacking (CLAUDE.md §7).
-      tag: payload.tag,
-      renotify: true,
-      data: payload.data,
-      icon: ICON,
-      badge: BADGE,
-    };
-    // iOS has no notification buttons; Android shows them as an extra path, never the only one.
-    if (payload.actions !== undefined && maxActions() > 0) {
-      options.actions = payload.actions;
-    }
-    await self.registration.showNotification(payload.title, options);
+    await showTask(payload);
   }
+  // The profile shows when this device last got a push next to when the server sent one.
+  await recordReceipt(deviceNow(), self.caches);
   await refreshBadge();
 }
 
@@ -109,11 +141,24 @@ async function openApp(url: string): Promise<void> {
   await self.clients.openWindow(url);
 }
 
+/** «Беру» or «Выполнено» from an Android notification; when the request fails, the app opens instead. */
+async function act(action: 'claim' | 'confirm', eventId: string, url: string): Promise<void> {
+  const done = await runNotificationAction({ fetch: (input, init) => fetch(input, init), lock: (fn) => withLock(REFRESH_LOCK, fn) }, action, eventId);
+  if (!done) {
+    await openApp(url);
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  // The Android buttons "Беру" and "Выполнено" open the object like a tap on the body until slice 4
-  // gives them their own requests; the master confirms in the app with one tap.
   const url = resolveDeepLink(deepLinkOf(event.notification.data), self.location.origin);
+  const data = parsePushData(event.notification.data);
+  // event.action is empty for a tap on the body, and always on iOS, which has no buttons.
+  const action: unknown = event.action;
+  if (isNotificationAction(action) && data !== null) {
+    event.waitUntil(act(action, data.event_id, url).then(refreshBadge));
+    return;
+  }
   event.waitUntil(openApp(url).then(refreshBadge));
 });
 
