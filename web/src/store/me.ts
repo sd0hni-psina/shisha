@@ -12,6 +12,8 @@ type MeState = {
   load: () => Promise<void>;
   /** PATCH /me with the new theme, shown at once and taken back if the server refuses. */
   setTheme: (theme: Theme) => Promise<void>;
+  /** Puts the code POST /venues/current/rotate-code answered into the venue (tech.md §12 v8). */
+  setJoinCode: (code: string) => void;
   /** Forgets the member: another login must not see the previous one. */
   reset: () => void;
 };
@@ -56,6 +58,12 @@ export const useMeStore = create<MeState>((set, get) => ({
         set({ me: { ...current, staff: { ...current.staff, theme: before.staff.theme } } });
       }
       throw toError(err);
+    }
+  },
+  setJoinCode: (code) => {
+    const me = get().me;
+    if (me !== null) {
+      set({ me: { ...me, venue: { ...me.venue, join_code: code } } });
     }
   },
   reset: () => set({ status: 'idle', me: null, error: null }),

@@ -11,6 +11,7 @@ import JoinScreen from './features/join/JoinScreen';
 import LayoutEditorScreen from './features/layout-editor/LayoutEditorScreen';
 import PlanScreen from './features/plan/PlanScreen';
 import ProfileScreen from './features/settings/ProfileScreen';
+import StaffScreen from './features/staff/StaffScreen';
 import TasksScreen from './features/tasks/TasksScreen';
 import { ru } from './i18n/ru';
 import { EmptyState, Screen, Spinner } from './ui';
@@ -84,6 +85,14 @@ export const router = createBrowserRouter([
     element: (
       <RequireSession>
         <PlanScreen />
+      </RequireSession>
+    ),
+  },
+  {
+    path: '/settings/staff',
+    element: (
+      <RequireSession>
+        <StaffScreen />
       </RequireSession>
     ),
   },
