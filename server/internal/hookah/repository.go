@@ -95,6 +95,65 @@ func (r *Repository) Lock(ctx context.Context, q store.Querier, venueID, hookahI
 	return list[0], nil
 }
 
+// Share returns a hookah of the venue with its events and holds a share lock on its row until the
+// transaction ends: a transfer or a finish, which lock it for update, waits for a claim or a confirmation
+// of its tasks, and those wait for them (tech.md §7 v7).
+func (r *Repository) Share(ctx context.Context, q store.Querier, venueID, hookahID string) (Live, error) {
+	l, err := scanLive(q.QueryRow(ctx, liveSelect+` where h.id = $1 and h.venue_id = $2 for share of h`, hookahID, venueID))
+	if err != nil {
+		return Live{}, fmt.Errorf("share hookah %s: %w", hookahID, store.NotFound(err))
+	}
+	list := []Live{l}
+	if err := r.attachEvents(ctx, q, list); err != nil {
+		return Live{}, err
+	}
+	return list[0], nil
+}
+
+// HookahOfEvent returns the hookah of a service event of the venue. An event of another venue, an unknown
+// id and a malformed one are not found.
+func (r *Repository) HookahOfEvent(ctx context.Context, q store.Querier, venueID, eventID string) (string, error) {
+	var id string
+	err := q.QueryRow(ctx, `
+		select e.hookah_id from service_events e join hookahs h on h.id = e.hookah_id
+		where e.id = $1 and h.venue_id = $2`, eventID, venueID).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("event %s: %w", eventID, store.NotFound(err))
+	}
+	return id, nil
+}
+
+// Claim gives a pending or due event to its first taker. The condition settles a race: taken is false when
+// somebody took the event or it left pending and due meanwhile.
+func (r *Repository) Claim(ctx context.Context, q store.Querier, eventID, staffID string, now time.Time) (taken bool, err error) {
+	tag, err := q.Exec(ctx, `
+		update service_events set claimed_by = $2, claimed_at = $3
+		where id = $1 and claimed_by is null and state in ('pending', 'due')`, eventID, staffID, now)
+	if err != nil {
+		return false, fmt.Errorf("claim event %s: %w", eventID, err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// Confirm marks an event done. An on-time confirmation needs the event due and unconfirmed, an early one
+// needs it pending (tech.md §7 v7): confirmed is false for the loser of a race, which never overwrites the
+// winner's confirmed_by.
+func (r *Repository) Confirm(ctx context.Context, q store.Querier, eventID, staffID string, early bool, now time.Time) (confirmed bool, err error) {
+	sql := `
+		update service_events set state = 'confirmed', confirmed_by = $2, confirmed_at = $3, confirmed_early = false
+		where id = $1 and state = 'due' and confirmed_at is null`
+	if early {
+		sql = `
+		update service_events set state = 'confirmed', confirmed_by = $2, confirmed_at = $3, confirmed_early = true
+		where id = $1 and state = 'pending'`
+	}
+	tag, err := q.Exec(ctx, sql, eventID, staffID, now)
+	if err != nil {
+		return false, fmt.Errorf("confirm event %s: %w", eventID, err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // Get returns one hookah with its events, whatever its state.
 func (r *Repository) Get(ctx context.Context, q store.Querier, hookahID string) (Live, error) {
 	l, err := scanLive(q.QueryRow(ctx, liveSelect+` where h.id = $1`, hookahID))
