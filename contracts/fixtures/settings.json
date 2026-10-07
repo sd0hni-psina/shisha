@@ -1,0 +1,50 @@
+{
+  "plan": {
+    "version": 1,
+    "steps": [
+      { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+      { "kind": "shake", "title": "Стряхните угли", "offset_sec": 720, "repeat_every_sec": 720 },
+      { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+      { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+      { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+    ],
+    "warn_before_sec": 60,
+    "grace_sec": 120,
+    "missed_after_sec": 600,
+    "push_repeat_sec": 120,
+    "push_max_attempts": 3
+  },
+  "plan_invalid": {
+    "error": {
+      "code": "plan_invalid",
+      "message": "План сервиса нарушает ограничения",
+      "details": { "reason": "missed_after_range", "field": "missed_after_sec" }
+    }
+  },
+  "staff": [
+    {
+      "id": "5b1f0c2e-8d4a-4e6b-9a7c-3f2e1d0c9b8a",
+      "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+      "display_name": "Асель",
+      "role": "owner",
+      "theme": "dark",
+      "blocked": false
+    },
+    {
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+      "display_name": "Тимур",
+      "role": "master",
+      "theme": "light",
+      "blocked": true
+    }
+  ],
+  "staff_patch": {
+    "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+    "display_name": "Тимур",
+    "role": "admin",
+    "theme": "light",
+    "blocked": false
+  }
+}

@@ -107,6 +107,9 @@ const (
 	PlanReasonPushAttempts    = "push_attempts_range"
 )
 
+// EditsPlan reports whether the role may read and save the venue's service plan (tech.md §8 v8).
+func (r Role) EditsPlan() bool { return r == RoleOwner || r == RoleAdmin }
+
 // CheckPlanVersion refuses a plan of another format version with validation_failed (tech.md §7 v8): the
 // version describes the shape of the JSON, so a mismatch is a malformed body rather than a broken plan.
 func CheckPlanVersion(p Plan) error {

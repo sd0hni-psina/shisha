@@ -18,6 +18,7 @@ import (
 	"shisha/server/internal/auth"
 	"shisha/server/internal/httpx"
 	"shisha/server/internal/layout"
+	"shisha/server/internal/realtime"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/store/storetest"
 	"shisha/server/internal/venue"
@@ -81,7 +82,11 @@ func New(t *testing.T) *Env {
 		Clock:  clock,
 		Issuer: issuer,
 		Staff:  svc,
-		Venues: venue.NewService(pool, venue.NewRepository(), clock.Now),
+		// A hub without clients takes the plan.updated of saves made through Venues and drops it.
+		Venues: venue.NewService(venue.Config{
+			Pool: pool, Venues: venue.NewRepository(), Halls: layout.NewRepository(),
+			Bus: realtime.NewHub(clock.Now, slog.New(slog.DiscardHandler)), Clock: clock.Now,
+		}),
 		Guard:  auth.Guard(issuer, clock.Now, svc),
 		// Production flags: the API tests check Secure and the domain as a deployed server sets them.
 		Cookies: auth.RefreshCookies{Domain: "timer.example.kz", Secure: true, TTL: RefreshTTL},
