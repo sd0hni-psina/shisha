@@ -255,6 +255,13 @@ export const ru = {
     noVapid: 'Сервер в этом окружении не отправляет настоящие уведомления.',
     unsupported: 'Этот браузер не умеет получать уведомления.',
     subscription: 'Подписка для тестового пуша',
+    // tech.md §12 v7: the server side of this device's subscription and the two push times.
+    server: 'Подписка',
+    serverOn: 'Активна',
+    serverOff: 'Нет',
+    lastSent: 'Пуш отправлен',
+    lastReceived: 'Пуш получен',
+    never: 'Ещё не было',
   },
   ws: {
     title: 'Связь с залом',
@@ -288,6 +295,9 @@ export const ru = {
     occupied: (n: number, total: number) => `${n}/${total}`,
     // Caption under an object on the map, tech.md §7 v6: "18м" from the start, "+2м" overdue.
     caption: (minutes: number, overdue: boolean) => `${overdue ? '+' : ''}${minutes}м`,
+    // The in-app banner of a new task while the app is open (tech.md §10 v7).
+    alert: (object: string, task: string) => `${object} · ${task}`,
+    alertOpen: 'Открыть',
   },
   // /hall/:hallId/tasks (tech.md §12 v6).
   tasks: {
@@ -317,6 +327,9 @@ export const ru = {
       cancelled: 'Отменено',
       pending: (left: string) => `через ${left}`,
     },
+    confirm: 'Выполнено',
+    // «Беру» on a task another master closed meanwhile; the code's own text speaks of confirming.
+    claimGone: 'Задача уже закрыта',
     transferTitle: 'Перенос кальяна',
     transferHint: 'Выберите стол, на который пересел гость. Время кальяна сохранится.',
     transferNone: 'Свободных мест нет',

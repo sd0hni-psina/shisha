@@ -6,6 +6,9 @@ import type { WsStatus } from '../ws/client';
 
 export type EchoRecord = { payload: unknown; from_staff_id: string; seq: number };
 
+/** The last task that fell due over WS in this hall, for the in-app banner (tech.md §10 v7). */
+export type DueAlert = { eventId: string; hookahId: string; objectId: string; kind: ServiceEvent['kind']; title: string; seq: number };
+
 export type HallStoreState = {
   hallId: string | null;
   connection: WsStatus;
@@ -16,6 +19,8 @@ export type HallStoreState = {
   lastError: { code: string; message: string } | null;
   /** The store fell out of step with the server and must take a fresh snapshot. */
   needsResync: boolean;
+  /** Set by service.due only: a snapshot never raises a banner for tasks it merely contains. */
+  dueAlert: DueAlert | null;
 };
 
 export const initialHallState: HallStoreState = {
@@ -26,6 +31,7 @@ export const initialHallState: HallStoreState = {
   lastEcho: null,
   lastError: null,
   needsResync: false,
+  dueAlert: null,
 };
 
 export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
@@ -94,8 +100,14 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
     case 'hookah.finished':
       return { ...s, seq, state: withoutHookah(state, env.data.hookah_id) };
     case 'service.due': {
-      const { event, status } = env.data;
-      return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event.id, () => event, status)) };
+      const { event, status, hookah_id } = env.data;
+      const next = withHookah(state, hookah_id, (h) => withEvent(h, event.id, () => event, status));
+      if (next === state) {
+        return { ...s, seq };
+      }
+      const hookah = next.hookahs.find((h) => h.id === hookah_id);
+      const dueAlert: DueAlert = { eventId: event.id, hookahId: hookah_id, objectId: hookah?.object_id ?? env.data.object_id, kind: event.kind, title: event.title, seq };
+      return { ...s, seq, state: next, dueAlert };
     }
     case 'service.missed': {
       const { event_id, status } = env.data;

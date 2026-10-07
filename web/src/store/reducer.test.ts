@@ -238,6 +238,16 @@ describe('hookah events in the hall reducer', () => {
     expect(s.needsResync).toBe(false);
   });
 
+  it('raises a banner for a task that falls due, never for one a snapshot holds', () => {
+    const fired = { ...event('e1', 1, 'due', 5) };
+    const s = run([hall2(5, [hookah('k', '15', { events: [fired] })])]);
+    expect(s.dueAlert).toBeNull();
+    const due7 = run([hall2(5), started(6, hookah('k', '15')), due(7, fired)]);
+    expect(due7.dueAlert).toEqual({ eventId: 'e1', hookahId: 'k', objectId: '15', kind: 'shake', title: 'Стряхните угли', seq: 7 });
+    const skipped = run([due(8, event('x', 1, 'due', 5), 'yellow', 'gone')], due7);
+    expect(skipped.dueAlert).toBe(due7.dueAlert);
+  });
+
   it('follows a hookah through due, missed, expiry and finish', () => {
     const fired = { ...event('e1', 1, 'due', 5) };
     const s1 = run([hall2(5), started(6, hookah('k', '15')), due(7, fired)]);
