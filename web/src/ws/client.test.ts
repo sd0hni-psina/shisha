@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getOffsetMs, resetClockForTests } from './clock';
-import { hallSocketUrl, PING_INTERVAL_MS, PROBE_TIMEOUT_MS, WsClient, type SocketLike, type WsStatus } from './client';
+import { FORBIDDEN_CLOSE, hallSocketUrl, PING_INTERVAL_MS, PROBE_TIMEOUT_MS, WsClient, type SocketLike, type WsStatus } from './client';
 import type { ServerEnvelope } from './envelope';
 
 class FakeSocket implements SocketLike {
@@ -29,9 +29,9 @@ class FakeSocket implements SocketLike {
   receive(msg: object): void {
     this.onmessage?.({ data: JSON.stringify(msg) } as MessageEvent);
   }
-  drop(): void {
+  drop(code = 1006): void {
     this.readyState = 3;
-    this.onclose?.({} as CloseEvent);
+    this.onclose?.({ code } as CloseEvent);
   }
   types(): string[] {
     return this.sent.map((m) => (m as { type: string }).type);
@@ -55,7 +55,7 @@ class Listeners {
 
 const envBase = { v: 1, venue_id: 'v', hall_id: 'h' };
 
-function setup(token: string | null = 'tok') {
+function setup(token: string | null = 'tok', onForbidden?: () => void) {
   const sockets: FakeSocket[] = [];
   const doc = new Listeners();
   const win = new Listeners();
@@ -67,6 +67,7 @@ function setup(token: string | null = 'tok') {
       hallId: 'h',
       onEnvelope: (e) => envelopes.push(e),
       onStatus: (s) => statuses.push(s),
+      onForbidden,
     },
     {
       createSocket: (url) => {
@@ -95,6 +96,46 @@ afterEach(() => {
 });
 
 describe('WsClient', () => {
+  it('moves an open socket to another hall without a new handshake (tech.md §9 v8)', () => {
+    const { client, sockets, last } = setup();
+    client.start();
+    last().open();
+    client.setHall('vip');
+    expect(sockets).toHaveLength(1);
+    expect(last().sent).toEqual([
+      { v: 1, type: 'subscribe', data: { hall_id: 'h' } },
+      { v: 1, type: 'subscribe', data: { hall_id: 'vip' } },
+    ]);
+    last().drop();
+    vi.advanceTimersByTime(1000);
+    last().open();
+    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'vip' } }]);
+  });
+
+  it('subscribes a socket that was still connecting to the hall picked meanwhile', () => {
+    const { client, last } = setup();
+    client.start();
+    client.setHall('vip');
+    last().open();
+    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'vip' } }]);
+  });
+
+  it('asks for a session check on a 4403 close and keeps the reconnect scheduled', () => {
+    const onForbidden = vi.fn();
+    const { client, sockets, last } = setup('tok', onForbidden);
+    client.start();
+    last().open();
+    last().drop();
+    expect(onForbidden).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    last().open();
+    last().drop(FORBIDDEN_CLOSE);
+    expect(onForbidden).toHaveBeenCalledTimes(1);
+    // No snapshot reset the backoff, so the second retry waits 2 seconds.
+    vi.advanceTimersByTime(2000);
+    expect(sockets).toHaveLength(3);
+  });
+
   it('connects to the same origin with the token and subscribes on open', () => {
     const { client, last, statuses } = setup();
     client.start();

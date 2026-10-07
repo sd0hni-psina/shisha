@@ -35,7 +35,12 @@ export type WsClientOptions = {
   hallId: string;
   onEnvelope: (env: ServerEnvelope) => void;
   onStatus: (status: WsStatus) => void;
+  /** The server closed the socket with FORBIDDEN_CLOSE: the member may be blocked (tech.md §9 v8). */
+  onForbidden?: () => void;
 };
+
+/** Close code of a blocked member's sockets (tech.md §9 v8). */
+export const FORBIDDEN_CLOSE = 4403;
 
 const OPEN = 1;
 // tech.md §9: the client pings every 20 s, the server drops a socket silent for 60 s.
@@ -56,11 +61,14 @@ export class WsClient {
   private pingTimer: unknown = null;
   private probeTimer: unknown = null;
   private pingSentAt: number | null = null;
+  private hallId: string;
 
   constructor(
     private readonly opts: WsClientOptions,
     private readonly deps: WsDeps,
-  ) {}
+  ) {
+    this.hallId = opts.hallId;
+  }
 
   start(): void {
     if (!this.stopped) {
@@ -83,7 +91,16 @@ export class WsClient {
 
   /** Asks for a fresh snapshot: the answer to subscribe is always state.snapshot (tech.md §9). */
   resubscribe(): void {
-    this.send({ v: 1, type: 'subscribe', data: { hall_id: this.opts.hallId } });
+    this.send({ v: 1, type: 'subscribe', data: { hall_id: this.hallId } });
+  }
+
+  /**
+   * Moves the connection to another hall room (tech.md §9 v8): the open socket subscribes at once, a
+   * closed one subscribes to the new hall when it opens. No new handshake on a slow hall network.
+   */
+  setHall(hallId: string): void {
+    this.hallId = hallId;
+    this.resubscribe();
   }
 
   sendEcho(payload: unknown): void {
@@ -120,9 +137,15 @@ export class WsClient {
         this.onMessage(ev.data);
       }
     };
-    socket.onclose = () => {
-      if (this.socket === socket) {
-        this.onClosed();
+    socket.onclose = (ev) => {
+      if (this.socket !== socket) {
+        return;
+      }
+      this.onClosed();
+      // The reconnect stays scheduled: a session check that finds the member unblocked lets it through,
+      // one that ends the session stops the client by leaving the hall route.
+      if (ev.code === FORBIDDEN_CLOSE) {
+        this.opts.onForbidden?.();
       }
     };
     socket.onerror = () => undefined;

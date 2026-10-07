@@ -71,8 +71,9 @@ export default function HallRoute() {
   useEffect(() => {
     storeSelectedHall(hallId);
     startHall(hallId);
-    return () => stopHall();
-  }, [hallId, startHall, stopHall]);
+  }, [hallId, startHall]);
+  // The socket lives as long as the route, not the hall: a switch moves it to another room (tech.md §9 v8).
+  useEffect(() => () => stopHall(), [stopHall]);
 
   // The hall is gone: "/" picks another one from a fresh GET /me.
   if (hall?.id !== hallId && lastError?.code === 'not_found') {
