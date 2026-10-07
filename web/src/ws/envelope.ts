@@ -104,6 +104,18 @@ function dataValid(type: string, d: unknown): boolean {
       return isStr(d.hookah_id) && isStr(d.object_id) && isStr(d.object_label) && isStatus(d.status) && decodes(() => decodeServiceEvent(d.event));
     case 'service.missed':
       return isStr(d.event_id) && isStr(d.hookah_id) && isStr(d.object_id) && isStatus(d.status);
+    case 'service.claimed':
+      return isStr(d.event_id) && isStr(d.hookah_id) && isStr(d.claimed_by) && isStr(d.claimed_by_name) && isStr(d.claimed_at);
+    case 'service.confirmed':
+      return (
+        isStr(d.event_id) &&
+        isStr(d.hookah_id) &&
+        isStr(d.confirmed_by) &&
+        isStr(d.confirmed_by_name) &&
+        isStr(d.confirmed_at) &&
+        typeof d.confirmed_early === 'boolean' &&
+        isStatus(d.status)
+      );
     default:
       return true;
   }
