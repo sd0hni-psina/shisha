@@ -38,7 +38,7 @@ make e2e          # Playwright на production-сборке против API н�
 
 Делается один раз.
 
-1. Поставьте Docker с плагином compose, откройте порты 80 и 443, направьте домен на сервер.
+1. Поставьте Docker с плагином compose, откройте порты 80 и 443, направьте домен на сервер. На Oracle Cloud порты открываются дважды: в security list подсети и в iptables образа Ubuntu, который по умолчанию пропускает только SSH.
 2. Создайте каталог `/opt/shisha` и в нём файл `.env`:
 
    ```sh
@@ -51,11 +51,11 @@ make e2e          # Playwright на production-сборке против API н�
    PUSH_PROVIDER=webpush
    VAPID_PUBLIC_KEY=<публичный ключ>
    VAPID_PRIVATE_KEY=<приватный ключ>
-   VAPID_SUBJECT=mailto:admin@example.kz
+   VAPID_SUBJECT=https://timer.example.kz
    LOG_LEVEL=info
    ```
 
-   Ключи VAPID выпустите один раз: `npx web-push generate-vapid-keys`. Реальные ключи живут только в этом файле на VPS. Локально и в тестах провайдер всегда `fake`.
+   Ключи VAPID выпустите один раз: `npx web-push generate-vapid-keys`. `VAPID_SUBJECT` укажите адресом сайта: библиотека отправки дописывает `mailto:` ко всему, что не начинается с `https:`, и строка `mailto:admin@…` превратится в `mailto:mailto:admin@…`, которую Apple отклоняет. Реальные ключи живут только в этом файле на VPS. Локально и в тестах провайдер всегда `fake`.
 3. В настройках репозитория на GitHub заведите секреты `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` (вывод `ssh-keyscan <host>`) и переменную `PUBLIC_ORIGIN`. Если каталог не `/opt/shisha`, задайте переменную `DEPLOY_PATH`.
 4. Защитите ветку `main`: мёрдж только через PR, обязательны проверки `server` и `web` из `pr.yml`.
 
