@@ -187,3 +187,29 @@ func TestPushDeliveryIsUniquePerEventSubscriptionAndAttempt(t *testing.T) {
 	_, err = pool.Exec(ctx, insert, eventID, subID)
 	requireViolation(t, err, uniqueViolation)
 }
+
+// tech.md §6 v7: a delivery is retried three times at most.
+func TestDeliveryRetriesStayWithinThree(t *testing.T) {
+	pool := storetest.New(t)
+	ctx := t.Context()
+	f := newFixture(ctx, t, pool)
+	hookahID, err := insertHookah(ctx, pool, f, "active")
+	require.NoError(t, err)
+	var eventID, sessionID, subID string
+	require.NoError(t, pool.QueryRow(ctx, `
+		insert into service_events (hookah_id, seq, kind, title, due_at, state) values ($1, 1, 'check', 'x', now(), 'due') returning id`, hookahID).Scan(&eventID))
+	require.NoError(t, pool.QueryRow(ctx, `
+		insert into staff_sessions (staff_id, device_id, refresh_token_hash) values ($1, 'd', 'h') returning id`, f.staffID).Scan(&sessionID))
+	require.NoError(t, pool.QueryRow(ctx, `
+		insert into push_subscriptions (session_id, endpoint, p256dh, auth) values ($1, 'https://push.invalid/1', 'k', 'a') returning id`, sessionID).Scan(&subID))
+
+	var retries int
+	require.NoError(t, pool.QueryRow(ctx, `
+		insert into push_deliveries (service_event_id, subscription_id, attempt, status) values ($1, $2, 1, 'queued')
+		returning retries`, eventID, subID).Scan(&retries))
+	require.Zero(t, retries, "a new delivery has not been retried")
+	_, err = pool.Exec(ctx, `update push_deliveries set retries = 3`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `update push_deliveries set retries = 4`)
+	requireViolation(t, err, checkViolation)
+}
