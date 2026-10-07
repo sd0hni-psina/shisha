@@ -1,4 +1,4 @@
-import type { EventKind, HallObject, Hookah, TableStatus } from '../api/types';
+import type { EventKind, HallObject, Hookah, ServiceEvent, TableStatus } from '../api/types';
 import { tableStatus } from './status';
 
 // Tasks, counters and map captions of a hall, tech.md §7 v6 "Задачи зала". Pure: time comes in as
@@ -16,6 +16,12 @@ export type Task = {
   title: string;
   deadlineMs: number;
   tone: TaskTone;
+  /** The event «Беру» and «Выполнено» act on; null when nobody can take it any more. */
+  eventId: string | null;
+  /** Name of the master who took the task. */
+  claimedBy: string | null;
+  /** Whether «Выполнено» applies: never to the expire event, whose answer is a finish (tech.md §7 v7). */
+  confirmable: boolean;
 };
 
 const ms = (iso: string) => Date.parse(iso);
@@ -39,22 +45,69 @@ function serviceable(objects: HallObject[]): Map<string, string> {
   return new Map(objects.filter((o) => o.kind !== 'partition').map((o) => [o.id, o.label]));
 }
 
+const open = (e: ServiceEvent) => e.state === 'due' || e.state === 'pending';
+
+/**
+ * Events of an active hookah the server confirms now (tech.md §7 v7): every due event and the nearest
+ * pending event of each kind, earliest due_at then lowest seq, never the expire event. An expired hookah
+ * offers none: its answer is a finish or a replacement.
+ */
+export function confirmableEvents(h: Hookah): Set<string> {
+  const out = new Set<string>();
+  if (h.state !== 'active') {
+    return out;
+  }
+  const nearest = new Map<EventKind, ServiceEvent>();
+  for (const e of h.events) {
+    if (e.kind === 'expire') {
+      continue;
+    }
+    if (e.state === 'due') {
+      out.add(e.id);
+    } else if (e.state === 'pending') {
+      const best = nearest.get(e.kind);
+      if (best === undefined || ms(e.due_at) < ms(best.due_at) || (ms(e.due_at) === ms(best.due_at) && e.seq < best.seq)) {
+        nearest.set(e.kind, e);
+      }
+    }
+  }
+  for (const e of nearest.values()) {
+    out.add(e.id);
+  }
+  return out;
+}
+
 function tasksOf(h: Hookah, nowMs: number): Task[] {
   const base = { objectId: h.object_id, hookahId: h.id };
   if (h.state === 'expired') {
     const expire = h.events.find((e) => e.kind === 'expire');
-    return [{ ...base, key: `expired:${h.id}`, kind: 'expire', title: expire?.title ?? '', deadlineMs: ms(h.expires_at), tone: 'red' }];
+    const takeable = expire !== undefined && open(expire);
+    return [
+      {
+        ...base,
+        key: `expired:${h.id}`,
+        kind: 'expire',
+        title: expire?.title ?? '',
+        deadlineMs: ms(h.expires_at),
+        tone: 'red',
+        eventId: takeable ? expire.id : null,
+        claimedBy: takeable ? expire.claimed_by_name : null,
+        confirmable: false,
+      },
+    ];
   }
   if (h.state !== 'active') {
     return [];
   }
+  const confirmable = confirmableEvents(h);
   const out: Task[] = [];
   for (const e of h.events) {
     const due = ms(e.due_at);
+    const event = { key: e.id, kind: e.kind, title: e.title, deadlineMs: due, eventId: e.id, claimedBy: e.claimed_by_name, confirmable: confirmable.has(e.id) };
     if (e.state === 'due') {
-      out.push({ ...base, key: e.id, kind: e.kind, title: e.title, deadlineMs: due, tone: nowMs >= due + h.grace_sec * 1000 ? 'red' : 'yellow' });
+      out.push({ ...base, ...event, tone: nowMs >= due + h.grace_sec * 1000 ? 'red' : 'yellow' });
     } else if (e.state === 'pending' && due - nowMs <= h.warn_before_sec * 1000) {
-      out.push({ ...base, key: e.id, kind: e.kind, title: e.title, deadlineMs: due, tone: 'yellow' });
+      out.push({ ...base, ...event, tone: 'yellow' });
     }
   }
   return out;
@@ -88,7 +141,18 @@ export function upcomingTasks(objects: HallObject[], hookahs: Hookah[], tasks: T
     }
     const next = h.events.filter((e) => e.state === 'pending').sort((a, b) => ms(a.due_at) - ms(b.due_at))[0];
     if (next !== undefined) {
-      out.push({ key: next.id, objectId: h.object_id, hookahId: h.id, kind: next.kind, title: next.title, deadlineMs: ms(next.due_at), tone: 'neutral' });
+      out.push({
+        key: next.id,
+        objectId: h.object_id,
+        hookahId: h.id,
+        kind: next.kind,
+        title: next.title,
+        deadlineMs: ms(next.due_at),
+        tone: 'neutral',
+        eventId: next.id,
+        claimedBy: next.claimed_by_name,
+        confirmable: confirmableEvents(h).has(next.id),
+      });
     }
   }
   return out.sort(byUrgency(labels));
