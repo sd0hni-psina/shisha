@@ -9,6 +9,7 @@ import HallScreen from './features/hall/HallScreen';
 import InstallScreen from './features/install/InstallScreen';
 import JoinScreen from './features/join/JoinScreen';
 import LayoutEditorScreen from './features/layout-editor/LayoutEditorScreen';
+import PlanScreen from './features/plan/PlanScreen';
 import ProfileScreen from './features/settings/ProfileScreen';
 import TasksScreen from './features/tasks/TasksScreen';
 import { ru } from './i18n/ru';
@@ -75,6 +76,14 @@ export const router = createBrowserRouter([
     element: (
       <RequireSession>
         <LayoutEditorScreen />
+      </RequireSession>
+    ),
+  },
+  {
+    path: '/settings/plan',
+    element: (
+      <RequireSession>
+        <PlanScreen />
       </RequireSession>
     ),
   },

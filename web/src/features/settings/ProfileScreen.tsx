@@ -116,7 +116,13 @@ export default function ProfileScreen() {
                 </ul>
               </div>
             </Card>
-            {editsLayout && <Button title={t.layout} onClick={() => void navigate('/settings/layout')} variant="sec" size="md" icon="grid" />}
+            {editsLayout && (
+              <>
+                <Button title={t.layout} onClick={() => void navigate('/settings/layout')} variant="sec" size="md" icon="grid" />
+                <Button title={t.plan} onClick={() => void navigate('/settings/plan')} variant="sec" size="md" icon="clock" />
+                <Button title={t.staff} onClick={() => void navigate('/settings/staff')} variant="sec" size="md" icon="user" />
+              </>
+            )}
             <PushPanel timeZone={me.venue.timezone} />
             {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
             {notice !== null && (
