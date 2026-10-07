@@ -10,6 +10,7 @@ import type {
   HallState,
   Hookah,
   HookahState,
+  JoinCode,
   JoinSession,
   LayoutInput,
   Me,
@@ -24,6 +25,7 @@ import type {
   ServiceEvent,
   Shape,
   Staff,
+  StaffPatch,
   TableStatus,
   Theme,
   TransferInput,
@@ -257,7 +259,8 @@ function decodePlanStep(u: unknown, path: string): PlanStep {
   return step;
 }
 
-function decodePlan(u: unknown, path = 'plan'): Plan {
+/** Strict decoder of Plan (tech.md §11): repeat_every_sec is absent on a step that does not repeat. */
+export function decodePlan(u: unknown, path = 'plan'): Plan {
   const o = obj(u, path);
   return {
     version: int(o, 'version', path),
@@ -398,4 +401,40 @@ export function confirmEvent(eventId: string): Promise<ServiceEvent> {
 /** State of a hall by REST, for the transfer picker of another hall; the own hall comes over WS. */
 export function getHallState(hallId: string, signal?: AbortSignal): Promise<HallState> {
   return request(`/halls/${encodeURIComponent(hallId)}/state`, { signal }, (u) => decodeHallState(u));
+}
+
+// Settings (tech.md §8 v8): owner and admin; the code rotation is the owner's.
+
+export function getPlan(signal?: AbortSignal): Promise<Plan> {
+  return request('/venues/current/service-plan', { signal }, (u) => decodePlan(u));
+}
+
+/** Saves the plan; the answer is the plan as stored, titles trimmed. plan_invalid names the reason and the field. */
+export function savePlan(plan: Plan): Promise<Plan> {
+  return request('/venues/current/service-plan', { method: 'PUT', body: plan }, (u) => decodePlan(u));
+}
+
+/** Strict decoder of GET /venues/current/staff. */
+export function decodeStaffList(u: unknown): Staff[] {
+  if (!Array.isArray(u)) {
+    throw new DecodeError('staff');
+  }
+  return u.map((s) => decodeStaff(s));
+}
+
+export function getStaff(signal?: AbortSignal): Promise<Staff[]> {
+  return request('/venues/current/staff', { signal }, decodeStaffList);
+}
+
+export function patchStaff(staffId: string, patch: StaffPatch): Promise<Staff> {
+  return request(`/staff/${encodeURIComponent(staffId)}`, { method: 'PATCH', body: patch }, decodeStaff);
+}
+
+/** Strict decoder of POST /venues/current/rotate-code (tech.md §11 v4). */
+export function decodeJoinCode(u: unknown): JoinCode {
+  return { join_code: str(obj(u, 'join_code'), 'join_code', 'join_code') };
+}
+
+export function rotateCode(): Promise<JoinCode> {
+  return request('/venues/current/rotate-code', { method: 'POST' }, decodeJoinCode);
 }
