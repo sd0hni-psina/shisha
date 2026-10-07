@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -65,50 +67,77 @@ func DefaultPlan() Plan {
 
 func intPtr(v int) *int { return &v }
 
-// Plan limits of tech.md §7 "Ограничения плана".
+// Plan limits of tech.md §7 "Ограничения плана" and §7 v8.
 const (
-	minSteps       = 1
-	maxSteps       = 12
-	maxTitleRunes  = 120
-	minOffsetSec   = 60
-	maxOffsetSec   = 86400
-	minRepeatSec   = 120
-	maxRepeatSec   = 86400
-	minGraceSec    = 30
-	maxGraceSec    = 900
-	minWarnSec     = 0
-	maxWarnSec     = 300
-	secondDuration = time.Second
+	PlanVersion        = 1
+	minSteps           = 1
+	maxSteps           = 12
+	maxTitleRunes      = 120
+	minOffsetSec       = 60
+	maxOffsetSec       = 86400
+	minRepeatSec       = 120
+	maxRepeatSec       = 86400
+	minGraceSec        = 30
+	maxGraceSec        = 900
+	minWarnSec         = 0
+	maxWarnSec         = 300
+	maxMissedAfterSec  = 3600
+	minPushRepeatSec   = 60
+	maxPushRepeatSec   = 900
+	minPushMaxAttempts = 1
+	maxPushMaxAttempts = 10
+	secondDuration     = time.Second
 )
 
-// Reasons ValidatePlan puts into PlanError.Reason. They are stable machine codes meant for
-// details.reason of plan_invalid, but tech.md does not list them yet: treat them as internal
-// until the contract names them.
+// Reasons of plan_invalid, details.reason of tech.md §7 v8.
 const (
-	PlanReasonStepsCount               = "steps_count"
-	PlanReasonStepKindInvalid          = "step_kind_invalid"
-	PlanReasonStepTitleTooLong         = "step_title_too_long"
-	PlanReasonStepOffsetOutOfRange     = "step_offset_out_of_range"
-	PlanReasonStepRepeatOutOfRange     = "step_repeat_out_of_range"
-	PlanReasonExpireMissing            = "expire_missing"
-	PlanReasonExpireDuplicate          = "expire_duplicate"
-	PlanReasonExpireRepeat             = "expire_repeat"
-	PlanReasonExpireNotLast            = "expire_not_last"
-	PlanReasonGraceOutOfRange          = "grace_out_of_range"
-	PlanReasonWarnBeforeOutOfRange     = "warn_before_out_of_range"
-	PlanReasonMissedAfterNotAboveGrace = "missed_after_not_above_grace"
+	PlanReasonStepsCount      = "steps_count"
+	PlanReasonStepKind        = "step_kind_invalid"
+	PlanReasonStepTitle       = "step_title_length"
+	PlanReasonStepOffset      = "step_offset_range"
+	PlanReasonStepRepeat      = "step_repeat_range"
+	PlanReasonExpireMissing   = "expire_missing"
+	PlanReasonExpireDuplicate = "expire_duplicate"
+	PlanReasonExpireRepeat    = "expire_repeat"
+	PlanReasonExpireNotLast   = "expire_not_last"
+	PlanReasonGrace           = "grace_range"
+	PlanReasonWarnBefore      = "warn_before_range"
+	PlanReasonMissedAfter     = "missed_after_range"
+	PlanReasonPushRepeat      = "push_repeat_range"
+	PlanReasonPushAttempts    = "push_attempts_range"
 )
 
-// ValidatePlan checks the constraints of tech.md §7 and nothing else. It returns a *PlanError
-// that wraps ErrPlanInvalid. Checks run in a fixed order (step count, then each step in list
-// order, then the expire step, then the thresholds) so one plan always yields one reason.
+// CheckPlanVersion refuses a plan of another format version with validation_failed (tech.md §7 v8): the
+// version describes the shape of the JSON, so a mismatch is a malformed body rather than a broken plan.
+func CheckPlanVersion(p Plan) error {
+	if p.Version != PlanVersion {
+		return &ValidationError{Fields: map[string]string{"version": ReasonFormat}}
+	}
+	return nil
+}
+
+// NormalizePlan returns p with step titles trimmed, the form the server stores and answers with.
+func NormalizePlan(p Plan) Plan {
+	steps := make([]PlanStep, len(p.Steps))
+	for i, s := range p.Steps {
+		s.Title = strings.TrimSpace(s.Title)
+		steps[i] = s
+	}
+	p.Steps = steps
+	return p
+}
+
+// ValidatePlan checks the constraints of tech.md §7 and §7 v8 and nothing else. It returns a *PlanError
+// that wraps ErrPlanInvalid and names the reason and the field that carries it. Checks run in the fixed
+// order of the v8 table, so one plan always yields one pair; src/domain/plan.ts mirrors it against
+// /contracts/fixtures/plan_invalid_cases.json.
 func ValidatePlan(p Plan) error {
 	if len(p.Steps) < minSteps || len(p.Steps) > maxSteps {
-		return &PlanError{Reason: PlanReasonStepsCount}
+		return &PlanError{Reason: PlanReasonStepsCount, Field: "steps"}
 	}
-	for _, s := range p.Steps {
-		if reason := validateStep(s); reason != "" {
-			return &PlanError{Reason: reason}
+	for i, s := range p.Steps {
+		if reason, field := validateStep(s); reason != "" {
+			return &PlanError{Reason: reason, Field: stepField(i, field)}
 		}
 	}
 
@@ -118,48 +147,55 @@ func ValidatePlan(p Plan) error {
 			continue
 		}
 		if expireIdx >= 0 {
-			return &PlanError{Reason: PlanReasonExpireDuplicate}
+			return &PlanError{Reason: PlanReasonExpireDuplicate, Field: stepField(i, "kind")}
 		}
 		expireIdx = i
 	}
 	if expireIdx < 0 {
-		return &PlanError{Reason: PlanReasonExpireMissing}
+		return &PlanError{Reason: PlanReasonExpireMissing, Field: "steps"}
 	}
 	expire := p.Steps[expireIdx]
 	if expire.RepeatEverySec != nil {
-		return &PlanError{Reason: PlanReasonExpireRepeat}
+		return &PlanError{Reason: PlanReasonExpireRepeat, Field: stepField(expireIdx, "repeat_every_sec")}
 	}
 	for i, s := range p.Steps {
 		if i != expireIdx && s.OffsetSec >= expire.OffsetSec {
-			return &PlanError{Reason: PlanReasonExpireNotLast}
+			return &PlanError{Reason: PlanReasonExpireNotLast, Field: stepField(i, "offset_sec")}
 		}
 	}
 
-	if p.GraceSec < minGraceSec || p.GraceSec > maxGraceSec {
-		return &PlanError{Reason: PlanReasonGraceOutOfRange}
-	}
-	if p.WarnBeforeSec < minWarnSec || p.WarnBeforeSec > maxWarnSec {
-		return &PlanError{Reason: PlanReasonWarnBeforeOutOfRange}
-	}
-	if p.MissedAfterSec <= p.GraceSec {
-		return &PlanError{Reason: PlanReasonMissedAfterNotAboveGrace}
+	switch {
+	case p.GraceSec < minGraceSec || p.GraceSec > maxGraceSec:
+		return &PlanError{Reason: PlanReasonGrace, Field: "grace_sec"}
+	case p.WarnBeforeSec < minWarnSec || p.WarnBeforeSec > maxWarnSec:
+		return &PlanError{Reason: PlanReasonWarnBefore, Field: "warn_before_sec"}
+	case p.MissedAfterSec <= p.GraceSec || p.MissedAfterSec > maxMissedAfterSec:
+		return &PlanError{Reason: PlanReasonMissedAfter, Field: "missed_after_sec"}
+	case p.PushRepeatSec < minPushRepeatSec || p.PushRepeatSec > maxPushRepeatSec:
+		return &PlanError{Reason: PlanReasonPushRepeat, Field: "push_repeat_sec"}
+	case p.PushMaxAttempts < minPushMaxAttempts || p.PushMaxAttempts > maxPushMaxAttempts:
+		return &PlanError{Reason: PlanReasonPushAttempts, Field: "push_max_attempts"}
 	}
 	return nil
 }
 
-func validateStep(s PlanStep) string {
+// validateStep checks one step's fields in the order kind, title, offset, repeat.
+func validateStep(s PlanStep) (reason, field string) {
+	title := utf8.RuneCountInString(strings.TrimSpace(s.Title))
 	switch {
 	case !s.Kind.Valid():
-		return PlanReasonStepKindInvalid
-	case utf8.RuneCountInString(s.Title) > maxTitleRunes:
-		return PlanReasonStepTitleTooLong
+		return PlanReasonStepKind, "kind"
+	case title < 1 || title > maxTitleRunes:
+		return PlanReasonStepTitle, "title"
 	case s.OffsetSec < minOffsetSec || s.OffsetSec > maxOffsetSec:
-		return PlanReasonStepOffsetOutOfRange
+		return PlanReasonStepOffset, "offset_sec"
 	case s.RepeatEverySec != nil && (*s.RepeatEverySec < minRepeatSec || *s.RepeatEverySec > maxRepeatSec):
-		return PlanReasonStepRepeatOutOfRange
+		return PlanReasonStepRepeat, "repeat_every_sec"
 	}
-	return ""
+	return "", ""
 }
+
+func stepField(i int, field string) string { return fmt.Sprintf("steps[%d].%s", i, field) }
 
 // ExpireOffset is the lifetime of a hookah under p: expires_at = started_at + ExpireOffset(p).
 // It returns 0 for a plan without an expire step, which ValidatePlan rejects.

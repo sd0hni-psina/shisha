@@ -59,8 +59,8 @@ func TestWriteErrorMapsDomainErrorsToTheClosedList(t *testing.T) {
 		{"partition not serviceable", domain.ErrPartitionNotServiceable, 409, "partition_not_serviceable", nil},
 		{"hookah finished", domain.ErrHookahFinished, 409, "hookah_finished", nil},
 		{"event not actionable", domain.ErrEventNotActionable, 409, "event_not_actionable", nil},
-		{"plan invalid carries the reason", &domain.PlanError{Reason: "expire_step_count"}, 422, "plan_invalid",
-			map[string]any{"reason": "expire_step_count"}},
+		{"plan invalid carries the reason and the field", &domain.PlanError{Reason: "grace_range", Field: "grace_sec"}, 422, "plan_invalid",
+			map[string]any{"reason": "grace_range", "field": "grace_sec"}},
 		{"push subscription invalid", domain.ErrPushSubscriptionInvalid, 422, "push_subscription_invalid", nil},
 		{"anything else is internal and hides the cause", errors.New("pq: secret table dropped"), 500, "internal", nil},
 	}

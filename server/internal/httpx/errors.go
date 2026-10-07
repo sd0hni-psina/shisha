@@ -107,7 +107,7 @@ func details(err error) map[string]any {
 	}
 	var pe *domain.PlanError
 	if errors.As(err, &pe) {
-		return map[string]any{"reason": pe.Reason}
+		return map[string]any{"reason": pe.Reason, "field": pe.Field}
 	}
 	var oe *domain.OccupiedError
 	if errors.As(err, &oe) {

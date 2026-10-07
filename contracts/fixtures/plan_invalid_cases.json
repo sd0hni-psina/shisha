@@ -1,0 +1,600 @@
+{
+  "cases": [
+    {
+      "name": "default plan from tech.md is valid",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": null
+    },
+    {
+      "name": "lower bounds of every limit are valid",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "custom", "title": "Я", "offset_sec": 60, "repeat_every_sec": 120 },
+          { "kind": "expire", "title": "К", "offset_sec": 61 }
+        ],
+        "warn_before_sec": 0, "grace_sec": 30, "missed_after_sec": 31, "push_repeat_sec": 60, "push_max_attempts": 1
+      },
+      "expected": null
+    },
+    {
+      "name": "a plan of the expire step alone is valid",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": null
+    },
+    {
+      "name": "upper bounds of every limit are valid",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 300, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 360, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 420, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 480, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 540, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 600, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 660, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 720, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 780, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 840, "repeat_every_sec": 86400 },
+          { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 900, "repeat_every_sec": 86400 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 86400 }
+        ],
+        "warn_before_sec": 300, "grace_sec": 900, "missed_after_sec": 3600, "push_repeat_sec": 900, "push_max_attempts": 10
+      },
+      "expected": null
+    },
+    {
+      "name": "spaces around a title do not count toward its length",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "  ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ  ", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": null
+    },
+    {
+      "name": "two steps of one kind and a shared second are valid",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "check", "title": "Ещё раз проверьте", "offset_sec": 900 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": null
+    },
+    {
+      "name": "no steps break the step count",
+      "plan": {
+        "version": 1,
+        "steps": [],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "steps_count", "field": "steps" }
+    },
+    {
+      "name": "thirteen steps break the step count",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте", "offset_sec": 300 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 360 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 420 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 480 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 540 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 600 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 660 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 720 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 780 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 840 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 900 },
+          { "kind": "check", "title": "Проверьте", "offset_sec": 960 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "steps_count", "field": "steps" }
+    },
+    {
+      "name": "an unknown kind names the kind of its step",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "smoke", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_kind_invalid", "field": "steps[1].kind" }
+    },
+    {
+      "name": "an empty title names the title of its step",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_title_length", "field": "steps[2].title" }
+    },
+    {
+      "name": "a title of spaces only is empty after the trim",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "   ", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_title_length", "field": "steps[0].title" }
+    },
+    {
+      "name": "a title of 121 characters is too long",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_title_length", "field": "steps[3].title" }
+    },
+    {
+      "name": "an offset of 59 seconds is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 59 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_offset_range", "field": "steps[0].offset_sec" }
+    },
+    {
+      "name": "an offset of 86401 seconds is above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 86401 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_offset_range", "field": "steps[4].offset_sec" }
+    },
+    {
+      "name": "a repeat of 119 seconds is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 119 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_repeat_range", "field": "steps[1].repeat_every_sec" }
+    },
+    {
+      "name": "a repeat of 86401 seconds is above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 86401 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_repeat_range", "field": "steps[2].repeat_every_sec" }
+    },
+    {
+      "name": "a repeat of zero is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 0 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_repeat_range", "field": "steps[1].repeat_every_sec" }
+    },
+    {
+      "name": "a plan without an expire step names the steps",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_missing", "field": "steps" }
+    },
+    {
+      "name": "a second expire step names its kind",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 },
+          { "kind": "expire", "title": "Ещё конец", "offset_sec": 5400 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_duplicate", "field": "steps[5].kind" }
+    },
+    {
+      "name": "an expire step with a repeat names its repeat",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800, "repeat_every_sec": 900 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_repeat", "field": "steps[4].repeat_every_sec" }
+    },
+    {
+      "name": "a step at the expire second is not before the end",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 4800 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_not_last", "field": "steps[3].offset_sec" }
+    },
+    {
+      "name": "the first step past the expire is named when several are",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 5000, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 4900 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_not_last", "field": "steps[1].offset_sec" }
+    },
+    {
+      "name": "an expire listed first still ends the plan",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 },
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 6000 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_not_last", "field": "steps[2].offset_sec" }
+    },
+    {
+      "name": "a grace of 29 seconds is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 29, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "grace_range", "field": "grace_sec" }
+    },
+    {
+      "name": "a grace of 901 seconds is above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 901, "missed_after_sec": 1000, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "grace_range", "field": "grace_sec" }
+    },
+    {
+      "name": "a warning of -1 second is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": -1, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "warn_before_range", "field": "warn_before_sec" }
+    },
+    {
+      "name": "a warning of 301 seconds is above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 301, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "warn_before_range", "field": "warn_before_sec" }
+    },
+    {
+      "name": "missed after equal to the grace is not above it",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 120, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "missed_after_range", "field": "missed_after_sec" }
+    },
+    {
+      "name": "missed after 3601 seconds is above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 3601, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "missed_after_range", "field": "missed_after_sec" }
+    },
+    {
+      "name": "a push repeat of 59 seconds is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 59, "push_max_attempts": 3
+      },
+      "expected": { "reason": "push_repeat_range", "field": "push_repeat_sec" }
+    },
+    {
+      "name": "a push repeat of 901 seconds is above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 901, "push_max_attempts": 3
+      },
+      "expected": { "reason": "push_repeat_range", "field": "push_repeat_sec" }
+    },
+    {
+      "name": "a push repeat of zero is below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 0, "push_max_attempts": 3
+      },
+      "expected": { "reason": "push_repeat_range", "field": "push_repeat_sec" }
+    },
+    {
+      "name": "zero push attempts are below the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 0
+      },
+      "expected": { "reason": "push_attempts_range", "field": "push_max_attempts" }
+    },
+    {
+      "name": "eleven push attempts are above the range",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 11
+      },
+      "expected": { "reason": "push_attempts_range", "field": "push_max_attempts" }
+    },
+    {
+      "name": "a broken step wins over a broken threshold",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 10, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 5, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_offset_range", "field": "steps[2].offset_sec" }
+    },
+    {
+      "name": "an earlier step wins over a later one",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300, "repeat_every_sec": 5 },
+          { "kind": "shake", "title": "", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_repeat_range", "field": "steps[0].repeat_every_sec" }
+    },
+    {
+      "name": "within a step the title wins over the offset",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "", "offset_sec": 5, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "step_title_length", "field": "steps[1].title" }
+    },
+    {
+      "name": "a duplicate expire wins over an expire repeat",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800, "repeat_every_sec": 900 },
+          { "kind": "expire", "title": "Ещё конец", "offset_sec": 5400 }
+        ],
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "expire_duplicate", "field": "steps[5].kind" }
+    },
+    {
+      "name": "the step count wins over everything",
+      "plan": {
+        "version": 1,
+        "steps": [],
+        "warn_before_sec": 60, "grace_sec": 1, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "steps_count", "field": "steps" }
+    },
+    {
+      "name": "the grace wins over the warning",
+      "plan": {
+        "version": 1,
+        "steps": [
+          { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
+          { "kind": "shake", "title": "Стряхните угли", "offset_sec": 900, "repeat_every_sec": 900 },
+          { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
+          { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
+          { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
+        ],
+        "warn_before_sec": 999, "grace_sec": 1, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+      },
+      "expected": { "reason": "grace_range", "field": "grace_sec" }
+    }
+  ]
+}

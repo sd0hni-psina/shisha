@@ -56,11 +56,14 @@ func (e *RateLimitError) Error() string {
 
 func (e *RateLimitError) Unwrap() error { return ErrRateLimited }
 
-// PlanError carries details.reason for plan_invalid.
+// PlanError carries details.reason and details.field for plan_invalid (tech.md §8 v8).
 type PlanError struct {
 	Reason string
+	Field  string
 }
 
-func (e *PlanError) Error() string { return fmt.Sprintf("%s: %s", ErrPlanInvalid, e.Reason) }
+func (e *PlanError) Error() string {
+	return fmt.Sprintf("%s: %s at %s", ErrPlanInvalid, e.Reason, e.Field)
+}
 
 func (e *PlanError) Unwrap() error { return ErrPlanInvalid }

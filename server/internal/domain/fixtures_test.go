@@ -57,6 +57,39 @@ func TestMaterializePlanMatchesSharedFixture(t *testing.T) {
 	}
 }
 
+type planInvalidCase struct {
+	Name     string      `json:"name"`
+	Plan     domain.Plan `json:"plan"`
+	Expected *struct {
+		Reason string `json:"reason"`
+		Field  string `json:"field"`
+	} `json:"expected"`
+}
+
+// tech.md §7 v8: one reason and one field per broken plan, the same pair src/domain/plan.ts gives.
+func TestValidatePlanMatchesSharedFixture(t *testing.T) {
+	var fx struct {
+		Cases []planInvalidCase `json:"cases"`
+	}
+	readFixture(t, "plan_invalid_cases.json", &fx)
+	require.NotEmpty(t, fx.Cases)
+
+	for _, tc := range fx.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			err := domain.ValidatePlan(tc.Plan)
+			if tc.Expected == nil {
+				require.NoError(t, err)
+				return
+			}
+			var pe *domain.PlanError
+			require.ErrorAs(t, err, &pe)
+			require.ErrorIs(t, err, domain.ErrPlanInvalid)
+			require.Equal(t, tc.Expected.Reason, pe.Reason)
+			require.Equal(t, tc.Expected.Field, pe.Field)
+		})
+	}
+}
+
 type statusCase struct {
 	Name          string    `json:"name"`
 	Now           time.Time `json:"now"`
