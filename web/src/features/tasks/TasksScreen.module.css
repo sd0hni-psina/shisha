@@ -8,3 +8,10 @@
   overscroll-behavior: contain;
   padding: 0 var(--sp6) var(--sp6);
 }
+
+.center {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  color: var(--mu);
+}
