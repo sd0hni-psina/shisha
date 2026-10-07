@@ -44,18 +44,25 @@ func (d namesDir) Authorize(_ context.Context, c auth.Claims) (domain.Staff, err
 type wsServer struct {
 	url    string
 	issuer *auth.Issuer
+	hub    *realtime.Hub
 }
 
 func startServer(t *testing.T, pingTimeout time.Duration) wsServer {
 	t.Helper()
+	return startServerWith(t, pingTimeout, namesDir{"blocked": domain.ErrForbidden, "revoked": domain.ErrUnauthorized})
+}
+
+func startServerWith(t *testing.T, pingTimeout time.Duration, staff auth.Members) wsServer {
+	t.Helper()
 	clock := func() time.Time { return time.Now().UTC() }
 	logger := slog.New(slog.DiscardHandler)
 	issuer := auth.NewIssuer(testSecret, time.Hour)
+	hub := realtime.NewHub(clock, logger)
 	h := realtime.NewHandler(realtime.HandlerConfig{
-		Hub:         realtime.NewHub(clock, logger),
+		Hub:         hub,
 		Issuer:      issuer,
 		Snapshotter: hallsSnap{},
-		Staff:       namesDir{"blocked": domain.ErrForbidden, "revoked": domain.ErrUnauthorized},
+		Staff:       staff,
 		Clock:       clock,
 		Logger:      logger,
 		AnyOrigin:   true,
@@ -63,7 +70,7 @@ func startServer(t *testing.T, pingTimeout time.Duration) wsServer {
 	})
 	srv := httptest.NewServer(httpx.NewRouter(httpx.RouterConfig{Logger: logger, Pinger: okPinger{}, Registrars: []httpx.Registrar{h}}))
 	t.Cleanup(srv.Close)
-	return wsServer{url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/ws", issuer: issuer}
+	return wsServer{url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/ws", issuer: issuer, hub: hub}
 }
 
 type okPinger struct{}
