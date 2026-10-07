@@ -111,7 +111,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	pushRepo := push.NewRepository()
 
 	hub := realtime.NewHub(time.Now, a.logger)
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, time.Now)
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, hub, time.Now)
 	venueSvc := venue.NewService(venue.Config{Pool: pool, Venues: venueRepo, Halls: layoutRepo, Bus: hub, Clock: time.Now})
 	accountSvc := account.NewService(account.Config{
 		Pool:       pool,

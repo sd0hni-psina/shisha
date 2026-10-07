@@ -57,12 +57,14 @@ func (c *Clock) Advance(d time.Duration) {
 
 // Env is one seeded database with the services every API test needs.
 type Env struct {
-	Pool    *pgxpool.Pool
-	Seed    seed.Result
-	Clock   *Clock
-	Issuer  *auth.Issuer
-	Staff   *staff.Service
-	Venues  *venue.Service
+	Pool   *pgxpool.Pool
+	Seed   seed.Result
+	Clock  *Clock
+	Issuer *auth.Issuer
+	Staff  *staff.Service
+	Venues *venue.Service
+	// Hub takes the plan.updated of Venues and cuts off the sockets of a member Staff blocks.
+	Hub     *realtime.Hub
 	Guard   func(http.Handler) http.Handler
 	Cookies auth.RefreshCookies
 }
@@ -75,19 +77,19 @@ func New(t *testing.T) *Env {
 	require.NoError(t, err)
 	clock := &Clock{now: Start}
 	issuer := auth.NewIssuer(Secret, AccessTTL)
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, clock.Now)
+	hub := realtime.NewHub(clock.Now, slog.New(slog.DiscardHandler))
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, hub, clock.Now)
 	return &Env{
 		Pool:   pool,
 		Seed:   res,
 		Clock:  clock,
 		Issuer: issuer,
 		Staff:  svc,
-		// A hub without clients takes the plan.updated of saves made through Venues and drops it.
 		Venues: venue.NewService(venue.Config{
-			Pool: pool, Venues: venue.NewRepository(), Halls: layout.NewRepository(),
-			Bus: realtime.NewHub(clock.Now, slog.New(slog.DiscardHandler)), Clock: clock.Now,
+			Pool: pool, Venues: venue.NewRepository(), Halls: layout.NewRepository(), Bus: hub, Clock: clock.Now,
 		}),
-		Guard:  auth.Guard(issuer, clock.Now, svc),
+		Hub:   hub,
+		Guard: auth.Guard(issuer, clock.Now, svc),
 		// Production flags: the API tests check Secure and the domain as a deployed server sets them.
 		Cookies: auth.RefreshCookies{Domain: "timer.example.kz", Secure: true, TTL: RefreshTTL},
 	}

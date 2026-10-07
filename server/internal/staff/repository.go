@@ -36,6 +36,31 @@ func (r *Repository) GetByID(ctx context.Context, q store.Querier, venueID, staf
 	return s, nil
 }
 
+// GetForUpdate returns a member of the venue and locks the row for the rest of the transaction, so two
+// edits of one member run one after the other.
+func (r *Repository) GetForUpdate(ctx context.Context, tx pgx.Tx, venueID, staffID string) (domain.Staff, error) {
+	s, err := scanStaff(tx.QueryRow(ctx,
+		`select `+staffColumns+` from staff where id = $1 and venue_id = $2 for update`, staffID, venueID))
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("get staff %s for update: %w", staffID, store.NotFound(err))
+	}
+	return s, nil
+}
+
+// Update writes the fields the patch carries. A block keeps the first blocked_at, an unblock clears it.
+func (r *Repository) Update(ctx context.Context, q store.Querier, venueID, staffID string, p domain.StaffPatch, now time.Time) (domain.Staff, error) {
+	s, err := scanStaff(q.QueryRow(ctx, `
+		update staff set
+		  role = coalesce($3, role),
+		  blocked_at = case when $4::bool is null then blocked_at when $4 then coalesce(blocked_at, $5) else null end
+		where id = $1 and venue_id = $2
+		returning `+staffColumns, staffID, venueID, p.Role, p.Blocked, now))
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("update staff %s: %w", staffID, store.NotFound(err))
+	}
+	return s, nil
+}
+
 // FindByDisplayName lists staff with the given name across venues, for the dev token command.
 func (r *Repository) FindByDisplayName(ctx context.Context, q store.Querier, name string) ([]domain.Staff, error) {
 	rows, err := q.Query(ctx, `select `+staffColumns+` from staff where display_name = $1 order by created_at, id`, name)
