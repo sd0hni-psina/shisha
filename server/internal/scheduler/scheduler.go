@@ -1,5 +1,6 @@
 // Package scheduler runs the tick of tech.md §7: due events fire, unconfirmed ones turn missed,
-// hookahs past their lifetime expire. Every step is idempotent through the state it changes.
+// hookahs past their lifetime expire, unconfirmed tasks get their next push round (v7). Every step is
+// idempotent through the state it changes.
 package scheduler
 
 import (
@@ -45,9 +46,9 @@ type Scheduler struct {
 
 func New(cfg Config) *Scheduler { return &Scheduler{cfg: cfg} }
 
-// TickResult counts what one tick changed.
+// TickResult counts what one tick changed. Repeated counts push rounds after the first.
 type TickResult struct {
-	Due, Missed, Expired, Queued int
+	Due, Missed, Expired, Repeated, Queued int
 }
 
 // event is one WS message to publish once the transaction that produced it has committed.
@@ -70,16 +71,16 @@ func (s *Scheduler) Run(ctx context.Context) error {
 				continue
 			}
 			// Logged on every tick, empty ones included (slice 0 checklist): the log shows the loop is alive.
-			s.cfg.Logger.Debug("scheduler tick", "due", res.Due, "missed", res.Missed, "expired", res.Expired, "queued_pushes", res.Queued)
+			s.cfg.Logger.Debug("scheduler tick", "due", res.Due, "missed", res.Missed, "expired", res.Expired, "repeated", res.Repeated, "queued_pushes", res.Queued)
 		}
 	}
 }
 
-// Tick runs the three queries at now. Each runs in its own transaction and publishes only after commit,
+// Tick runs the four queries at now. Each runs in its own transaction and publishes only after commit,
 // so a client never sees a change that a rollback undid.
 func (s *Scheduler) Tick(ctx context.Context, now time.Time) (TickResult, error) {
 	var res TickResult
-	steps := []func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error){s.fireDue, s.markMissed, s.expire}
+	steps := []func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error){s.fireDue, s.markMissed, s.expire, s.repeat}
 	for _, step := range steps {
 		if err := s.run(ctx, step, now, &res); err != nil {
 			return res, fmt.Errorf("scheduler tick: %w", err)
@@ -179,6 +180,24 @@ func (s *Scheduler) expire(ctx context.Context, tx pgx.Tx, now time.Time, res *T
 	}
 	res.Expired += len(ids)
 	return events, nil
+}
+
+// repeat queues the next push round of every due task left unconfirmed for push_repeat_sec. The rounds
+// change nothing a client shows, so nothing is published.
+func (s *Scheduler) repeat(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
+	repeats, err := s.cfg.Hookahs.RepeatPushes(ctx, tx, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, rep := range repeats {
+		queued, err := s.cfg.Push.EnqueueForEvent(ctx, tx, rep.EventID, rep.VenueID, rep.Attempt)
+		if err != nil {
+			return nil, err
+		}
+		res.Queued += queued
+	}
+	res.Repeated += len(repeats)
+	return nil, nil
 }
 
 func findEvent(h domain.Hookah, id string) (domain.ServiceEvent, bool) {

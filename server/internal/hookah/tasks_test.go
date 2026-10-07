@@ -358,3 +358,23 @@ func TestTheOwnerConfirmsToo(t *testing.T) {
 	got := decodeEvent(t, f.confirm(t, eventAt(t, h, 5).ID, seed.Owner))
 	require.Equal(t, seed.Owner, *got.ConfirmedByName)
 }
+
+// tech.md §17 slice 4: an unconfirmed task pushes again after push_repeat_sec; once a master confirms it,
+// neither he nor anybody else gets another round.
+func TestTheMasterWhoConfirmedGetsNoRepeats(t *testing.T) {
+	f := setup(t)
+	h := f.started(t, f.object(seed.MainHall, "15"), newKey(1))
+	f.at(t, h, 5*time.Minute)
+	check := eventAt(t, h, 5)
+	rounds := func() int {
+		return f.count(t, `select count(distinct attempt) from push_deliveries where service_event_id = $1`, check.ID)
+	}
+	require.Equal(t, 1, rounds())
+	f.at(t, h, 7*time.Minute)
+	require.Equal(t, 2, rounds(), "the first repeat after push_repeat_sec")
+
+	decodeEvent(t, f.confirm(t, check.ID, timur))
+	f.at(t, h, 9*time.Minute)
+	f.at(t, h, 11*time.Minute)
+	require.Equal(t, 2, rounds(), "no round after the confirmation")
+}

@@ -213,7 +213,7 @@ func (r *Repository) attachEvents(ctx context.Context, q store.Querier, live []L
 // are skipped, and the state change itself keeps a second run from firing them again.
 func (r *Repository) FireDue(ctx context.Context, q store.Querier, now time.Time, limit int) ([]EventRef, error) {
 	return refs(ctx, q, "fire due events", `
-		update service_events set state = 'due', fired_at = $1
+		update service_events set state = 'due', fired_at = $1, push_attempts = 1, last_push_at = $1
 		where id in (
 		  select e.id from service_events e
 		  join hookahs h on h.id = e.hookah_id
@@ -223,6 +223,46 @@ func (r *Repository) FireDue(ctx context.Context, q store.Querier, now time.Time
 		  limit $2
 		)
 		returning id, hookah_id`, now, limit)
+}
+
+// Repeat is one push round of a due event: Attempt numbers the deliveries it queues.
+type Repeat struct {
+	EventID  string
+	HookahID string
+	VenueID  string
+	Attempt  int
+}
+
+// RepeatPushes is scheduler query 4 of tech.md §7 v7: a due event whose last push round is
+// push_repeat_sec old gets the next one, up to push_max_attempts, both from the hookah's own snapshot.
+// An expired hookah repeats only its expire event. last_push_at moves with the round, so a second run of
+// the same tick finds nothing.
+func (r *Repository) RepeatPushes(ctx context.Context, q store.Querier, now time.Time) ([]Repeat, error) {
+	rows, err := q.Query(ctx, `
+		update service_events e set push_attempts = e.push_attempts + 1, last_push_at = $1
+		from hookahs h
+		where h.id = e.hookah_id
+		  and e.state = 'due'
+		  and (h.state = 'active' or (h.state = 'expired' and e.kind = 'expire'))
+		  and e.push_attempts < (h.plan_snapshot->>'push_max_attempts')::int
+		  and e.last_push_at + make_interval(secs => (h.plan_snapshot->>'push_repeat_sec')::int) <= $1
+		returning e.id, e.hookah_id, h.venue_id, e.push_attempts`, now)
+	if err != nil {
+		return nil, fmt.Errorf("repeat pushes: %w", err)
+	}
+	defer rows.Close()
+	var out []Repeat
+	for rows.Next() {
+		var rep Repeat
+		if err := rows.Scan(&rep.EventID, &rep.HookahID, &rep.VenueID, &rep.Attempt); err != nil {
+			return nil, fmt.Errorf("repeat pushes: scan: %w", err)
+		}
+		out = append(out, rep)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("repeat pushes: %w", err)
+	}
+	return out, nil
 }
 
 // MarkMissed is scheduler query 2: due events left unconfirmed past missed_after_sec of the hookah's
