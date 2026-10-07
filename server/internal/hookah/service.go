@@ -344,7 +344,8 @@ func (s *Service) Confirm(ctx context.Context, a Actor, eventID string) (domain.
 		}
 		out = e
 		if !confirmed {
-			// The conditional update lost to another process: what it left decides the answer.
+			// Nothing was written: the event was confirmed before, or the conditional update lost to another
+			// process. Either way the event as it stands decides the answer.
 			if e.State != domain.EventConfirmed {
 				return nil, fmt.Errorf("confirm event %s in state %s: %w", eventID, e.State, domain.ErrEventNotActionable)
 			}
