@@ -38,6 +38,8 @@ import {
   type MapViewport,
   type Tone,
 } from '../../ui';
+import { OfflineBanner } from '../offline/OfflineBanner';
+import { useBrowserOffline } from '../offline/offline';
 import { HallsSheet } from './HallsSheet';
 import { EMPTY_HISTORY, historyReducer } from './history';
 import { Inspector } from './Inspector';
@@ -83,6 +85,7 @@ export function Editor({ hall: initialHall, halls, onOpenHall }: EditorProps) {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const offline = useBrowserOffline();
   const tempIds = useRef(0);
 
   useEffect(() => {
@@ -178,10 +181,11 @@ export function Editor({ hall: initialHall, halls, onOpenHall }: EditorProps) {
             <IconButton icon="undo" onClick={() => dispatch({ type: 'undo' })} ariaLabel={t.undo} disabled={history.past.length === 0 || saving} />
             <IconButton icon="redo" onClick={() => dispatch({ type: 'redo' })} ariaLabel={t.redo} disabled={history.future.length === 0 || saving} />
             <IconButton icon="list" onClick={() => setSheetOpen(true)} ariaLabel={t.halls} />
-            <Button title={t.save} onClick={() => void save()} variant="pri" size="sm" icon="save" loading={saving} disabled={count === 0} />
+            <Button title={t.save} onClick={() => void save()} variant="pri" size="sm" icon="save" loading={saving} disabled={count === 0 || offline} />
           </>
         }
       />
+      <OfflineBanner show={offline} />
       <div className={styles.body}>
         <nav className={styles.rail} aria-label={t.toolsLabel}>
           <ToolButton icon="cursor" title={t.tools.select} onClick={() => setSelectedId(null)} active />
