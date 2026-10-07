@@ -408,6 +408,10 @@ export const ru = {
       },
     },
   },
+  // The «Нет связи» banner of tech.md §12 v8.
+  offline: {
+    banner: 'Нет связи. Действия вернутся, когда появится сеть',
+  },
   // One message per code of the closed list in tech.md §8. The client shows these by code
   // and never shows the server's debug message.
   errors: {
