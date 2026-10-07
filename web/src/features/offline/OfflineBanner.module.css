@@ -1,0 +1,4 @@
+.banner {
+  flex: none;
+  padding: 0 var(--sp6) var(--sp4);
+}

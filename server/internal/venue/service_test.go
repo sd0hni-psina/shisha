@@ -38,7 +38,7 @@ func ownerAccount(t *testing.T, env *apitest.Env) string {
 // tech.md §7 v4: a code another venue holds is skipped, the venue gets the default plan.
 func TestCreateSkipsATakenCodeAndUsesTheDefaultPlan(t *testing.T) {
 	env := apitest.New(t)
-	svc := venue.NewService(env.Pool, venue.NewRepository(), env.Clock.Now)
+	svc := env.Venues
 	svc.SetCodes(codes(seed.JoinCode, "0042"))
 
 	var created domain.Venue
@@ -58,7 +58,7 @@ func TestCreateSkipsATakenCodeAndUsesTheDefaultPlan(t *testing.T) {
 
 func TestCreateGivesUpWhenEveryDrawCollides(t *testing.T) {
 	env := apitest.New(t)
-	svc := venue.NewService(env.Pool, venue.NewRepository(), env.Clock.Now)
+	svc := env.Venues
 	taken := make([]string, 25)
 	for i := range taken {
 		taken[i] = seed.JoinCode
@@ -74,7 +74,7 @@ func TestCreateGivesUpWhenEveryDrawCollides(t *testing.T) {
 func rotateAPI(t *testing.T, draws ...string) (*apitest.Env, http.Handler) {
 	t.Helper()
 	env := apitest.New(t)
-	svc := venue.NewService(env.Pool, venue.NewRepository(), env.Clock.Now)
+	svc := env.Venues
 	if len(draws) > 0 {
 		svc.SetCodes(codes(draws...))
 	}

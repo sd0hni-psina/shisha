@@ -11,6 +11,7 @@ import { selectHall, selectHookahs, selectObjects } from '../../store/selectors'
 import { Badge, Button, Card, Icon, Ring, Sheet, STATUS_ICON, statusTone, statusWord, TaskRow, useServerSecond, type Tone } from '../../ui';
 import { deadlineText, objectName, taskTitle } from '../hall/format';
 import { useNotice } from '../hall/notice';
+import { useOffline } from '../offline/offline';
 import { failureNotice, StartAttempt, useTaskActions } from './actions';
 import { TransferPicker, type TransferTarget } from './TransferPicker';
 import styles from './ObjectSheet.module.css';
@@ -57,6 +58,8 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   const show = useNotice((s) => s.show);
   const [mode, setMode] = useState<Mode>('main');
   const [busy, setBusy] = useState<string | null>(null);
+  // tech.md §12 v8: no mutation while the link is down; reading the sheet still works.
+  const offline = useOffline();
   const attempt = useMemo(() => new StartAttempt(object.id), [object.id]);
   const name = objectName(object);
 
@@ -116,11 +119,11 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
         title={name}
         footer={
           hookah === undefined ? (
-            <Button title={t.start} onClick={() => void start()} variant="pri" size="lg" icon="flame" loading={busy === 'start'} />
+            <Button title={t.start} onClick={() => void start()} variant="pri" size="lg" icon="flame" loading={busy === 'start'} disabled={offline} />
           ) : (
             <>
-              <Button title={t.transfer} onClick={() => setMode('transfer')} variant="sec" size="lg" icon="swap" />
-              <Button title={t.finish} onClick={() => setMode('finish')} variant="dan" size="md" icon="stop" />
+              <Button title={t.transfer} onClick={() => setMode('transfer')} variant="sec" size="lg" icon="swap" disabled={offline} />
+              <Button title={t.finish} onClick={() => setMode('finish')} variant="dan" size="md" icon="stop" disabled={offline} />
             </>
           )
         }
@@ -133,7 +136,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   if (mode === 'transfer') {
     return (
       <Sheet open onClose={() => setMode('main')} title={t.transferTitle}>
-        <TransferPicker hallName={hallName} from={object.id} busy={busy} onPick={(to) => void transfer(hookah, to)} />
+        <TransferPicker hallName={hallName} from={object.id} busy={busy} offline={offline} onPick={(to) => void transfer(hookah, to)} />
       </Sheet>
     );
   }
@@ -150,7 +153,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
             variant={r === 'guest_left' ? 'dan' : 'sec'}
             size="md"
             loading={busy === r}
-            disabled={busy !== null && busy !== r}
+            disabled={offline || (busy !== null && busy !== r)}
           />
         ))}
       </div>
@@ -183,13 +186,14 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const current = hallTasks([object], [hookah], now)[0];
   const events = [...hookah.events].sort((a, b) => a.seq - b.seq);
   const actions = useTaskActions();
+  const offline = useOffline();
   const confirmable = confirmableEvents(hookah);
 
   const claimButton = (eventId: string, size: 'md' | 'sm') => (
-    <Button title={ru.ui.claim} onClick={() => actions.claim(eventId)} variant="sec" size={size} icon="hand" loading={actions.busy === `claim:${eventId}`} />
+    <Button title={ru.ui.claim} onClick={() => actions.claim(eventId)} variant="sec" size={size} icon="hand" loading={actions.busy === `claim:${eventId}`} disabled={offline} />
   );
   const confirmButton = (eventId: string, variant: 'pri' | 'ghost', size: 'md' | 'sm') => (
-    <Button title={t.confirm} onClick={() => actions.confirm(eventId)} variant={variant} size={size} icon="check" loading={actions.busy === `confirm:${eventId}`} />
+    <Button title={t.confirm} onClick={() => actions.confirm(eventId)} variant={variant} size={size} icon="check" loading={actions.busy === `confirm:${eventId}`} disabled={offline} />
   );
   const takerBadge = (name: string) => <Badge title={name} tone="accent" icon="hand" />;
 

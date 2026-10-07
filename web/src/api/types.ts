@@ -124,3 +124,13 @@ export type FinishInput = { reason: FinishReason };
 
 // GET /push/subscriptions/current (v7)
 export type PushState = { subscribed: boolean; last_sent_at: string | null };
+
+// v8: PATCH /staff/{staff_id}; the owner role is never handed out
+export type StaffPatch = { role?: 'master' | 'admin' | null; blocked?: boolean | null };
+
+// v8: details of plan_invalid
+export type PlanInvalidReason =
+  | 'steps_count' | 'step_kind_invalid' | 'step_title_length' | 'step_offset_range' | 'step_repeat_range'
+  | 'expire_missing' | 'expire_duplicate' | 'expire_repeat' | 'expire_not_last'
+  | 'grace_range' | 'warn_before_range' | 'missed_after_range' | 'push_repeat_range' | 'push_attempts_range';
+export type PlanInvalidDetails = { reason: PlanInvalidReason; field: string };

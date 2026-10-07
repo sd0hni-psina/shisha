@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { ru } from '../../i18n/ru';
@@ -6,6 +7,9 @@ import { useMeStore } from '../../store/me';
 import { selectConnection, selectHall } from '../../store/selectors';
 import { AppBar, Badge, IconButton, SegmentedControl, TabBar, type IconName, type Tone } from '../../ui';
 import type { WsStatus } from '../../ws/client';
+import { OfflineBanner } from '../offline/OfflineBanner';
+import { useOffline } from '../offline/offline';
+import { HallPicker } from './HallPicker';
 
 const t = ru.hall;
 
@@ -19,7 +23,8 @@ export type HallViewName = 'hall' | 'tasks';
 
 /**
  * The bar of the hall screens: connection, hall and venue, «Планировка» for owner and admin, «Профиль».
- * In landscape the «Зал»/«Задачи» switch moves here from the tab bar (tech.md §12 v6).
+ * In landscape the «Зал»/«Задачи» switch moves here from the tab bar (tech.md §12 v6). With two halls or
+ * more the hall name opens the halls (tech.md §12 v8); the «Нет связи» banner sits right under the bar.
  */
 export function HallBar({ hallId, view, landscape }: { hallId: string; view: HallViewName; landscape: boolean }) {
   const navigate = useNavigate();
@@ -29,29 +34,37 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
   const role = me?.staff.role;
   const editsLayout = role === 'owner' || role === 'admin';
   const status = CONNECTION[connection];
+  const offline = useOffline();
+  const [picking, setPicking] = useState(false);
+  const switchable = (me?.halls.length ?? 0) > 1;
   const go = (v: HallViewName) => void navigate(v === 'hall' ? `/hall/${hallId}` : `/hall/${hallId}/tasks`);
   return (
-    <AppBar
-      badge={<Badge title={ru.ws.status[connection]} tone={status.tone} icon={status.icon} />}
-      title={hall?.id === hallId ? hall.name : ''}
-      subtitle={landscape ? undefined : me?.venue.name}
-      right={
-        <>
-          {landscape && (
-            <SegmentedControl
-              options={[
-                { value: 'hall', label: t.tabs.hall, icon: 'grid' },
-                { value: 'tasks', label: t.tabs.tasks, icon: 'list' },
-              ]}
-              value={view}
-              onChange={go}
-            />
-          )}
-          {editsLayout && <IconButton icon="settings" onClick={() => void navigate('/settings/layout')} ariaLabel={t.layout} />}
-          <IconButton icon="user" onClick={() => void navigate('/settings/profile')} ariaLabel={t.profile} />
-        </>
-      }
-    />
+    <>
+      <AppBar
+        badge={<Badge title={ru.ws.status[connection]} tone={status.tone} icon={status.icon} />}
+        title={hall?.id === hallId ? hall.name : ''}
+        subtitle={landscape ? undefined : me?.venue.name}
+        onTitleClick={switchable ? () => setPicking(true) : undefined}
+        right={
+          <>
+            {landscape && (
+              <SegmentedControl
+                options={[
+                  { value: 'hall', label: t.tabs.hall, icon: 'grid' },
+                  { value: 'tasks', label: t.tabs.tasks, icon: 'list' },
+                ]}
+                value={view}
+                onChange={go}
+              />
+            )}
+            {editsLayout && <IconButton icon="settings" onClick={() => void navigate('/settings/layout')} ariaLabel={t.layout} />}
+            <IconButton icon="user" onClick={() => void navigate('/settings/profile')} ariaLabel={t.profile} />
+          </>
+        }
+      />
+      <OfflineBanner show={offline} />
+      <HallPicker open={picking} current={hallId} onClose={() => setPicking(false)} />
+    </>
   );
 }
 

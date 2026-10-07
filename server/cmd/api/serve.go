@@ -110,8 +110,9 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	hookahRepo := hookah.NewRepository()
 	pushRepo := push.NewRepository()
 
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, time.Now)
-	venueSvc := venue.NewService(pool, venueRepo, time.Now)
+	hub := realtime.NewHub(time.Now, a.logger)
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, hub, time.Now)
+	venueSvc := venue.NewService(venue.Config{Pool: pool, Venues: venueRepo, Halls: layoutRepo, Bus: hub, Clock: time.Now})
 	accountSvc := account.NewService(account.Config{
 		Pool:       pool,
 		Accounts:   account.NewRepository(),
@@ -125,7 +126,6 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Clock:      time.Now,
 	})
 	guard := auth.Guard(issuer, time.Now, staffSvc)
-	hub := realtime.NewHub(time.Now, a.logger)
 	layoutSvc := layout.NewService(pool, layoutRepo, hub, time.Now)
 	// One lock for hookah writes and scheduler steps keeps each room's events in commit order.
 	hookahWrites := &sync.Mutex{}

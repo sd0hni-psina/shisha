@@ -26,7 +26,14 @@ const claimed = (seq: number): ServerEnvelope => ({
   data: { event_id: 'e', hookah_id: 'k', claimed_by: 's1', claimed_by_name: 'Ерлан', claimed_at: base.ts },
 });
 
-const planUpdated = (seq: number): ServerEnvelope => ({ ...base, type: 'plan.updated', seq, data: { plan: hall('Зал').plan } });
+const twelveMinutes = {
+  ...hall('Зал').plan,
+  steps: [
+    { kind: 'shake' as const, title: 'Стряхните угли', offset_sec: 720, repeat_every_sec: 720 },
+    { kind: 'expire' as const, title: 'Кальян отработал ресурс', offset_sec: 4800 },
+  ],
+};
+const planUpdated = (seq: number): ServerEnvelope => ({ ...base, type: 'plan.updated', seq, data: { plan: twelveMinutes } });
 
 const run = (envs: ServerEnvelope[], from: HallStoreState = initialHallState) => envs.reduce(reduce, from);
 
@@ -69,10 +76,38 @@ describe('hall reducer', () => {
     expect(s.seq).toBe(9);
   });
 
-  it('takes a snapshot for plan.updated until slice 5', () => {
-    const s = run([snapshot(5), planUpdated(6)]);
-    expect(s.needsResync).toBe(true);
+  it('replaces the plan with plan.updated and leaves the hookahs alone (tech.md §9 v8)', () => {
+    const before = run([snapshot(5)]);
+    const s = run([planUpdated(6)], before);
+    expect(s.state?.plan).toEqual(twelveMinutes);
+    expect(s.state?.hookahs).toBe(before.state?.hookahs);
+    expect(s.needsResync).toBe(false);
     expect(s.seq).toBe(6);
+    expect(run([planUpdated(6)], s)).toEqual(s);
+  });
+
+  it('drops envelopes of another hall, a late snapshot of the old room too (tech.md §9 v8)', () => {
+    const other = { ...base, hall_id: 'old' };
+    const switched: HallStoreState = { ...initialHallState, hallId: 'h' };
+    const s = run(
+      [
+        { ...other, type: 'state.snapshot', seq: 40, data: { ...hall('Старый'), hall: { ...hall('Старый').hall, id: 'old' } } },
+        { ...other, type: 'echo', seq: 41, data: { payload: 'old', from_staff_id: 's1' } },
+        snapshot(3, 'Новый'),
+        { ...other, type: 'echo', seq: 42, data: { payload: 'old', from_staff_id: 's1' } },
+        echo(4, 'new'),
+      ],
+      switched,
+    );
+    expect(s.state?.hall.name).toBe('Новый');
+    expect(s.seq).toBe(4);
+    expect(s.lastEcho?.payload).toBe('new');
+    expect(s.needsResync).toBe(false);
+  });
+
+  it('takes an error sent before any room, as a refused subscribe is', () => {
+    const s = run([{ ...base, hall_id: null, type: 'error', seq: 0, data: { code: 'not_found', message: 'x' } }], { ...initialHallState, hallId: 'h' });
+    expect(s.lastError?.code).toBe('not_found');
   });
 
   it('applies a claim about a hookah it does not hold as a no-op', () => {

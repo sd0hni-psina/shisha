@@ -92,3 +92,19 @@ func (r *Repository) GetPlan(ctx context.Context, q store.Querier, venueID strin
 	}
 	return p, nil
 }
+
+// SavePlan replaces the venue's service plan. Live hookahs keep their snapshot.
+func (r *Repository) SavePlan(ctx context.Context, q store.Querier, venueID string, plan domain.Plan, now time.Time) error {
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return fmt.Errorf("encode plan: %w", err)
+	}
+	tag, err := q.Exec(ctx, `update venues set service_plan = $2, updated_at = $3 where id = $1`, venueID, raw, now)
+	if err != nil {
+		return fmt.Errorf("save plan of %s: %w", venueID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("save plan of %s: %w", venueID, domain.ErrNotFound)
+	}
+	return nil
+}

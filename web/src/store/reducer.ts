@@ -35,6 +35,11 @@ export const initialHallState: HallStoreState = {
 };
 
 export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
+  // tech.md §9 v8: after a hall switch on the same socket the old room may still have messages in flight,
+  // a snapshot among them. Only messages without a room, such as an error before subscribe, pass.
+  if (env.hall_id !== null && s.hallId !== null && env.hall_id !== s.hallId) {
+    return s;
+  }
   if (env.type === 'state.snapshot') {
     // Replace, never merge: a snapshot is the whole truth at its seq (CLAUDE.md §6).
     return { ...s, state: env.data, seq: env.seq, needsResync: false };
@@ -121,14 +126,16 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
         state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, (e) => ({ ...e, claimed_by, claimed_by_name, claimed_at }), h.status)),
       };
     }
+    case 'plan.updated':
+      // tech.md §9 v8: live hookahs carry their own thresholds, so only the plan of the hall changes.
+      return { ...s, seq, state: { ...state, plan: env.data.plan } };
     case 'service.confirmed': {
       const { event_id, confirmed_by, confirmed_by_name, confirmed_at, confirmed_early, status } = env.data;
       const done = (e: ServiceEvent): ServiceEvent => ({ ...e, state: 'confirmed', confirmed_by, confirmed_by_name, confirmed_at, confirmed_early });
       return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, done, status)) };
     }
     default:
-      // plan.updated gets a real handler in slice 5 (tech.md §9 v7). Until then a fresh snapshot is the
-      // correct way to absorb it.
+      // A type the store does not know yet: a fresh snapshot absorbs whatever it changed.
       return { ...s, seq, needsResync: true };
   }
 }

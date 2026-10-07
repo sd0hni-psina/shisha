@@ -123,6 +123,20 @@ async function runRefresh(): Promise<boolean> {
   throw apiError(answer);
 }
 
+/**
+ * Checks the session after the server cut the socket off with 4403 (tech.md §9 v8): a refused refresh
+ * ends the session and the guards lead to /join; an unreachable server says nothing and changes nothing.
+ */
+export async function confirmSession(): Promise<void> {
+  try {
+    if (!(await refreshAccessToken())) {
+      endSession();
+    }
+  } catch {
+    // The reconnect tries again and lands here once more if the block stands.
+  }
+}
+
 function endSession(): void {
   setAccessToken(null);
   for (const listener of sessionEndListeners) {

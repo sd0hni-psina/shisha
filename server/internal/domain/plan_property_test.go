@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,15 +15,16 @@ var serviceKinds = []domain.EventKind{
 	domain.KindCheck, domain.KindShake, domain.KindReplace, domain.KindBowl, domain.KindCustom,
 }
 
-// validPlan builds a plan that satisfies every constraint of tech.md §7 by construction.
+// validPlan builds a plan that satisfies every constraint of tech.md §7 and §7 v8 by construction.
 func validPlan(t *rapid.T) domain.Plan {
 	n := rapid.IntRange(0, 11).Draw(t, "service_steps")
 	expireOffset := rapid.IntRange(120, 86400).Draw(t, "expire_offset")
 	steps := make([]domain.PlanStep, 0, n+1)
 	for i := 0; i < n; i++ {
+		// A leading letter keeps the title non-empty after the trim of §7 v8.
 		s := domain.PlanStep{
 			Kind:      rapid.SampledFrom(serviceKinds).Draw(t, "kind"),
-			Title:     rapid.StringN(0, 120, -1).Draw(t, "title"),
+			Title:     "Т" + rapid.StringN(0, 119, -1).Draw(t, "title"),
 			OffsetSec: rapid.IntRange(60, expireOffset-1).Draw(t, "offset"),
 		}
 		if rapid.Bool().Draw(t, "repeats") {
@@ -41,8 +43,8 @@ func validPlan(t *rapid.T) domain.Plan {
 		Steps:           steps,
 		WarnBeforeSec:   rapid.IntRange(0, 300).Draw(t, "warn"),
 		GraceSec:        grace,
-		MissedAfterSec:  rapid.IntRange(grace+1, grace+3600).Draw(t, "missed_after"),
-		PushRepeatSec:   rapid.IntRange(30, 600).Draw(t, "push_repeat"),
+		MissedAfterSec:  rapid.IntRange(grace+1, 3600).Draw(t, "missed_after"),
+		PushRepeatSec:   rapid.IntRange(60, 900).Draw(t, "push_repeat"),
 		PushMaxAttempts: rapid.IntRange(1, 10).Draw(t, "push_max"),
 	}
 }
@@ -102,7 +104,7 @@ func TestMaterializePlanProperties(t *testing.T) {
 	})
 }
 
-// Each mutation breaks exactly one constraint of tech.md §7.
+// Each mutation breaks at least one constraint of tech.md §7 and §7 v8; the error names a field.
 func TestValidatePlanRejectsBrokenPlans(t *testing.T) {
 	mutations := []struct {
 		name   string
@@ -144,11 +146,22 @@ func TestValidatePlanRejectsBrokenPlans(t *testing.T) {
 			p.Steps = append(p.Steps, domain.PlanStep{Kind: domain.KindShake, OffsetSec: 60, RepeatEverySec: &r})
 		}},
 		{"a title over 120 characters", func(_ *rapid.T, p *domain.Plan) {
-			p.Steps = append(p.Steps, domain.PlanStep{Kind: domain.KindCheck, OffsetSec: 60, Title: string(make([]rune, 121))})
+			p.Steps = append(p.Steps, domain.PlanStep{Kind: domain.KindCheck, OffsetSec: 60, Title: strings.Repeat("Г", 121)})
 		}},
 		{"grace under 30", func(t *rapid.T, p *domain.Plan) { p.GraceSec = rapid.IntRange(0, 29).Draw(t, "grace") }},
 		{"warn over 300", func(t *rapid.T, p *domain.Plan) { p.WarnBeforeSec = rapid.IntRange(301, 1000).Draw(t, "warn") }},
 		{"missed_after not above grace", func(_ *rapid.T, p *domain.Plan) { p.MissedAfterSec = p.GraceSec }},
+		{"a blank title", func(t *rapid.T, p *domain.Plan) {
+			blank := rapid.SampledFrom([]string{"", " ", "\t", "   "}).Draw(t, "blank")
+			p.Steps = append(p.Steps, domain.PlanStep{Kind: domain.KindCheck, OffsetSec: 60, Title: blank})
+		}},
+		{"missed_after over an hour", func(t *rapid.T, p *domain.Plan) { p.MissedAfterSec = rapid.IntRange(3601, 90000).Draw(t, "missed") }},
+		{"a push repeat out of range", func(t *rapid.T, p *domain.Plan) {
+			p.PushRepeatSec = rapid.OneOf(rapid.IntRange(-10, 59), rapid.IntRange(901, 5000)).Draw(t, "push_repeat")
+		}},
+		{"push attempts out of range", func(t *rapid.T, p *domain.Plan) {
+			p.PushMaxAttempts = rapid.OneOf(rapid.IntRange(-5, 0), rapid.IntRange(11, 100)).Draw(t, "push_max")
+		}},
 		{"more than twelve steps", func(_ *rapid.T, p *domain.Plan) {
 			for len(p.Steps) <= 12 {
 				p.Steps = append([]domain.PlanStep{{Kind: domain.KindCheck, OffsetSec: 60}}, p.Steps...)
@@ -165,8 +178,8 @@ func TestValidatePlanRejectsBrokenPlans(t *testing.T) {
 					t.Fatalf("want plan_invalid, got %v", err)
 				}
 				var pe *domain.PlanError
-				if !errors.As(err, &pe) || pe.Reason == "" {
-					t.Fatalf("want a reason, got %v", err)
+				if !errors.As(err, &pe) || pe.Reason == "" || pe.Field == "" {
+					t.Fatalf("want a reason and a field, got %v", err)
 				}
 			})
 		})

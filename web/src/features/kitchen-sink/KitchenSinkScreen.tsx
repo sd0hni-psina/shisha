@@ -196,11 +196,11 @@ export default function KitchenSinkScreen() {
 
         <Section title={t.sections.portrait}>
           <div className={styles.phone}>
-            <AppBar title={d.hall} subtitle={d.venue} badge={<Badge title={d.online} tone="green" icon="check" />} />
+            <AppBar title={d.hall} subtitle={d.venue} badge={<Badge title={d.online} tone="green" icon="check" />} onTitleClick={noop} />
             <span className={styles.label}>{d.attention}</span>
             <div className={styles.strip}>
               <TaskCard objectLabel={d.table('4')} title={d.shake} timeText={d.overdue('02:10')} tone="red" onClaim={noop} onClick={noop} />
-              <TaskCard objectLabel={d.table('9')} title={d.shake} timeText={d.soon('01:30')} tone="yellow" onClaim={noop} onClick={noop} />
+              <TaskCard objectLabel={d.table('9')} title={d.shake} timeText={d.soon('01:30')} tone="yellow" onClaim={noop} claimDisabled onClick={noop} />
             </div>
             <div className={styles.map}>
               <HallMap
@@ -314,6 +314,7 @@ export default function KitchenSinkScreen() {
         <Section title={t.sections.forms}>
           <div className={styles.stack}>
             <Stepper label={d.width} value={width} min={1} max={60} step={1} onChange={setWidth} />
+            <Stepper label={d.missedAfter} value={2} min={1} max={60} step={1} onChange={noop} error={d.missedError} />
             <span className={styles.label}>
               {d.rotation}: {rotation}°
             </span>

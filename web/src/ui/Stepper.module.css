@@ -1,3 +1,15 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp2);
+}
+
+.error {
+  margin: 0;
+  color: var(--re);
+  font-size: var(--fs13);
+}
+
 .stepper {
   display: flex;
   align-items: center;

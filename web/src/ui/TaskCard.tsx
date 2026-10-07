@@ -16,12 +16,14 @@ export type TaskCardProps = {
   /** Name of the master who took the task; replaces the claim action. */
   claimedBy?: string;
   onClaim?: () => void;
+  /** v8: «Беру» stays visible but cannot be tapped while its request runs or the network is gone. */
+  claimDisabled?: boolean;
   /** v6: a tap on the card opens its object; the claim button inside does not. */
   onClick?: () => void;
 };
 
 /** Card of the "Требуют внимания" strip (tech.md §12): 236×112, tone stripe on the left. */
-export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClaim, onClick }: TaskCardProps) {
+export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClaim, claimDisabled, onClick }: TaskCardProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (onClick !== undefined && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -41,7 +43,7 @@ export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClai
         ) : (
           onClaim && (
             <span onClick={(e) => e.stopPropagation()}>
-              <Button title={ru.ui.claim} onClick={onClaim} variant="ghost" size="sm" icon="hand" />
+              <Button title={ru.ui.claim} onClick={onClaim} variant="ghost" size="sm" icon="hand" disabled={claimDisabled} />
             </span>
           )
         )}

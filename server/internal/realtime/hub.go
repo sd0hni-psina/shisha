@@ -33,16 +33,42 @@ type room struct {
 // Hub keeps rooms per hall. Each room has its own seq (tech.md §9 v3): an event of hall B never
 // looks like a gap to a client of hall A.
 type Hub struct {
-	mu     sync.Mutex
-	rooms  map[string]*room
-	clock  func() time.Time
-	logger *slog.Logger
+	mu    sync.Mutex
+	rooms map[string]*room
+	// clients holds every open connection, subscribed or not, with the function that cuts it off for a
+	// block (tech.md §9 v8).
+	clients map[*Client]func()
+	clock   func() time.Time
+	logger  *slog.Logger
 }
 
 var _ Broadcaster = (*Hub)(nil)
 
 func NewHub(clock func() time.Time, logger *slog.Logger) *Hub {
-	return &Hub{rooms: map[string]*room{}, clock: clock, logger: logger}
+	return &Hub{rooms: map[string]*room{}, clients: map[*Client]func(){}, clock: clock, logger: logger}
+}
+
+// Attach registers an open connection before it subscribes; kick closes it with 4403. Leave forgets it.
+func (h *Hub) Attach(c *Client, kick func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.clients[c] = kick
+}
+
+// DisconnectStaff cuts off every connection of a member of the venue, the blocked one of PATCH /staff
+// (tech.md §9 v8). The close handshake waits for the peer, so each kick runs on its own goroutine.
+func (h *Hub) DisconnectStaff(venueID, staffID string) {
+	h.mu.Lock()
+	var kicks []func()
+	for c, kick := range h.clients {
+		if c.VenueID == venueID && c.StaffID == staffID {
+			kicks = append(kicks, kick)
+		}
+	}
+	h.mu.Unlock()
+	for _, kick := range kicks {
+		go kick()
+	}
 }
 
 func (h *Hub) roomLocked(venueID, hallID string) *room {
@@ -146,11 +172,12 @@ func (h *Hub) Reply(c *Client, eventType string, data any) {
 	c.deliver(msg)
 }
 
-// Leave removes c from its room, on disconnect.
+// Leave removes c from its room and from the hub, on disconnect.
 func (h *Hub) Leave(c *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.leaveLocked(c)
+	delete(h.clients, c)
 }
 
 func (h *Hub) leaveLocked(c *Client) {

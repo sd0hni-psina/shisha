@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-import { getAccessToken } from '../api/client';
+import { confirmSession, getAccessToken } from '../api/client';
 import type { Hookah, ServiceEvent } from '../api/types';
 import { hallSocketUrl, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
@@ -43,13 +43,24 @@ export const useHallStore = create<HallStore>((set, get) => {
   return {
     ...initialHallState,
     startHall: (hallId) => {
-      if (client !== null && get().hallId === hallId) {
+      if (client !== null) {
+        if (get().hallId !== hallId) {
+          // tech.md §9 v8: another hall on the same socket. The store starts empty for the new hall and
+          // waits for its snapshot; envelopes of the old room are dropped by hall_id.
+          set({ ...initialHallState, hallId, connection: get().connection });
+          client.setHall(hallId);
+        }
         return;
       }
-      client?.stop();
       set({ ...initialHallState, hallId });
       client = new WsClient(
-        { url: () => hallSocketUrl(getAccessToken(), window.location), hallId, onEnvelope, onStatus },
+        {
+          url: () => hallSocketUrl(getAccessToken(), window.location),
+          hallId,
+          onEnvelope,
+          onStatus,
+          onForbidden: () => void confirmSession(),
+        },
         browserDeps(),
       );
       client.start();

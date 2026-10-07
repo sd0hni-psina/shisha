@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import authFixture from '../../../contracts/fixtures/auth.json';
 import meFixture from '../../../contracts/fixtures/me.json';
-import { decodeAccessToken, getAccessToken, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
+import { confirmSession, decodeAccessToken, getAccessToken, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
 import { DecodeError, decodeAccountSession, decodeJoinSession, decodeMe } from './endpoints';
 import { ApiError, NetworkError, parseErrorBody } from './errors';
 
@@ -209,5 +209,49 @@ describe('transparent refresh', () => {
     await expect(Promise.all([refreshAccessToken(), refreshAccessToken()])).resolves.toEqual([true, true]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
+  });
+});
+
+// tech.md §9 v8: a 4403 close makes the app ask the refresh cookie whether the session stands.
+describe('confirmSession', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  let ended = 0;
+  let off: () => void = () => undefined;
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+    setAccessToken('old');
+    ended = 0;
+    off = onSessionEnd(() => {
+      ended += 1;
+    });
+  });
+  afterEach(() => {
+    off();
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+    setAccessToken(null);
+  });
+
+  const forbidden = { error: { code: 'forbidden', message: 'x' } };
+
+  it('ends the session when the refresh is refused, as for a blocked member', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(forbidden), { status: 403 }));
+    await confirmSession();
+    expect(ended).toBe(1);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('keeps the session when the refresh succeeds, as after an unblock', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new' }), { status: 200 }));
+    await confirmSession();
+    expect(ended).toBe(0);
+    expect(getAccessToken()).toBe('new');
+  });
+
+  it('changes nothing when the server is out of reach', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    await confirmSession();
+    expect(ended).toBe(0);
+    expect(getAccessToken()).toBe('old');
   });
 });

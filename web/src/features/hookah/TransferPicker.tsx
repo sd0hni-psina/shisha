@@ -24,13 +24,13 @@ function freeObjects(objects: HallObject[], hookahs: Hookah[], except: string): 
     .sort((a, b) => a.label.localeCompare(b.label, 'ru', { numeric: true }));
 }
 
-type Props = { hallName: string; from: string; busy: string | null; onPick: (to: TransferTarget) => void };
+type Props = { hallName: string; from: string; busy: string | null; offline: boolean; onPick: (to: TransferTarget) => void };
 
 /**
  * The transfer picker of tech.md §12 v6: free places of this hall from the store, then of the other
  * halls from GET /halls/{id}/state.
  */
-export function TransferPicker({ hallName, from, busy, onPick }: Props) {
+export function TransferPicker({ hallName, from, busy, offline, onPick }: Props) {
   const hall = useHallStore(selectHall);
   const objects = useHallStore(selectObjects);
   const hookahs = useHallStore(selectHookahs);
@@ -71,7 +71,7 @@ export function TransferPicker({ hallName, from, busy, onPick }: Props) {
               variant="sec"
               size="sm"
               loading={busy === o.id}
-              disabled={busy !== null && busy !== o.id}
+              disabled={offline || (busy !== null && busy !== o.id)}
             />
           ))}
         </div>

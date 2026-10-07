@@ -25,11 +25,17 @@ type Service struct {
 	venues *venue.Repository
 	layout *layout.Repository
 	issuer *auth.Issuer
+	kick   Disconnector
 	clock  func() time.Time
 }
 
-func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, issuer *auth.Issuer, clock func() time.Time) *Service {
-	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, issuer: issuer, clock: clock}
+// Disconnector cuts off the open sockets of a member; realtime.Hub implements it, tests record the call.
+type Disconnector interface {
+	DisconnectStaff(venueID, staffID string)
+}
+
+func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, issuer *auth.Issuer, kick Disconnector, clock func() time.Time) *Service {
+	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, issuer: issuer, kick: kick, clock: clock}
 }
 
 // Me is GET /me: the staff member, the venue and its halls, read in one transaction so the three
@@ -245,6 +251,54 @@ func (s *Service) UpdateTheme(ctx context.Context, venueID, staffID string, them
 		return domain.Staff{}, fmt.Errorf("patch me: %w", err)
 	}
 	return member, nil
+}
+
+// List is GET /venues/current/staff: every member of the venue, blocked ones too (tech.md §8 v8).
+func (s *Service) List(ctx context.Context, venueID string, role domain.Role) ([]domain.Staff, error) {
+	if !role.ManagesStaff() {
+		return nil, fmt.Errorf("list staff as %s: %w", role, domain.ErrForbidden)
+	}
+	all, err := s.staff.ListByVenue(ctx, s.pool, venueID)
+	if err != nil {
+		return nil, fmt.Errorf("list staff: %w", err)
+	}
+	return all, nil
+}
+
+// Patch is PATCH /staff/{staff_id} (tech.md §7 v8, §8 v8). Checks run in the order of the contract: the
+// role of who asks, the body, the member, the staff rules. A request that writes and leaves the member
+// blocked cuts off their sockets after the commit, so a reconnect cannot slip in before the block is
+// visible to the handshake.
+func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, p domain.StaffPatch) (domain.Staff, error) {
+	if !actor.Role.ManagesStaff() {
+		return domain.Staff{}, fmt.Errorf("patch staff as %s: %w", actor.Role, domain.ErrForbidden)
+	}
+	if err := domain.ValidateStaffPatch(p); err != nil {
+		return domain.Staff{}, fmt.Errorf("patch staff %s: %w", staffID, err)
+	}
+	var out domain.Staff
+	err := store.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		target, err := s.staff.GetForUpdate(ctx, tx, actor.VenueID, staffID)
+		if err != nil {
+			return err
+		}
+		if err := domain.DecideStaffPatch(domain.Staff{ID: actor.StaffID, Role: actor.Role}, target, p); err != nil {
+			return err
+		}
+		if p.Empty() {
+			out = target
+			return nil
+		}
+		out, err = s.staff.Update(ctx, tx, actor.VenueID, staffID, p, s.clock())
+		return err
+	})
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("patch staff %s: %w", staffID, err)
+	}
+	if out.Blocked && !p.Empty() {
+		s.kick.DisconnectStaff(actor.VenueID, out.ID)
+	}
+	return out, nil
 }
 
 // truncate cuts s to at most n characters without splitting one.

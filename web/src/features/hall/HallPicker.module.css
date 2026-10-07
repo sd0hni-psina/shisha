@@ -1,0 +1,23 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp4);
+}
+
+.hall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp6);
+  min-height: var(--target);
+  padding: var(--sp5) var(--sp7);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs16);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

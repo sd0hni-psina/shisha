@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"shisha/server/internal/auth"
+	"shisha/server/internal/domain"
 	"shisha/server/internal/httpx"
 )
 
@@ -25,6 +26,10 @@ const (
 	writeTimeout   = 10 * time.Second
 	readLimit      = 16 << 10
 )
+
+// StatusForbidden closes the connections of a blocked member (tech.md §9 v8). The client checks its
+// session on it instead of reconnecting blindly.
+const StatusForbidden websocket.StatusCode = 4403
 
 type HandlerConfig struct {
 	Hub         *Hub
@@ -94,6 +99,20 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	})
 	defer h.cfg.Hub.Leave(client)
 	defer client.Close()
+	h.cfg.Hub.Attach(client, func() {
+		h.closeConn(conn, StatusForbidden, "forbidden")
+		cancel()
+	})
+	// A block that commits between the first check and Attach finds no connection to cut off, so the
+	// member is checked once more now that the hub knows the connection.
+	if _, err := h.cfg.Staff.Authorize(ctx, claims); err != nil {
+		code := websocket.StatusPolicyViolation
+		if errors.Is(err, domain.ErrForbidden) {
+			code = StatusForbidden
+		}
+		h.closeConn(conn, code, "authorize")
+		return
+	}
 
 	go h.writeLoop(ctx, cancel, conn, client)
 	h.readLoop(ctx, conn, client)

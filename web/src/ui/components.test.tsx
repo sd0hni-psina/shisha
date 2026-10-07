@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { HallObject } from '../api/types';
 import { ru } from '../i18n/ru';
+import { AppBar } from './AppBar';
 import { Badge } from './Badge';
 import { Button } from './Button';
 import { Card } from './Card';
@@ -109,6 +110,17 @@ describe('TaskCard', () => {
   });
 });
 
+describe('TaskCard claimDisabled (v8)', () => {
+  it('shows «Беру» but does not take a tap', () => {
+    const onClaim = vi.fn();
+    render(<TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" onClaim={onClaim} claimDisabled />);
+    const claim = screen.getByRole<HTMLButtonElement>('button', { name: ru.ui.claim });
+    expect(claim.disabled).toBe(true);
+    fireEvent.click(claim);
+    expect(onClaim).not.toHaveBeenCalled();
+  });
+});
+
 describe('TaskCard and TaskRow as tap targets (v6)', () => {
   it('opens the object on a card tap or Enter, while the claim button only claims', () => {
     const onClick = vi.fn();
@@ -193,6 +205,40 @@ describe('Stepper', () => {
     rerender(<Stepper label="Места" value={30} min={0} max={30} step={1} onChange={onChange} />);
     const plus = screen.getByRole<HTMLButtonElement>('button', { name: `${ru.ui.increase}: Места` });
     expect(plus.disabled).toBe(true);
+  });
+});
+
+describe('Stepper error (v8)', () => {
+  it('shows the reason under the row and names it as the group description', () => {
+    render(<Stepper label="Пропущено" value={2} min={1} max={60} step={1} onChange={() => undefined} error="Больше, чем запас" />);
+    const group = screen.getByRole('group', { name: 'Пропущено' });
+    expect(screen.getByRole('alert').textContent).toBe('Больше, чем запас');
+    expect(group.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+  });
+
+  it('keeps the same buttons when the reason comes and goes', () => {
+    const { rerender } = render(<Stepper label="Места" value={4} min={0} max={30} step={1} onChange={() => undefined} />);
+    const plus = screen.getByRole('button', { name: `${ru.ui.increase}: Места` });
+    rerender(<Stepper label="Места" value={4} min={0} max={30} step={1} onChange={() => undefined} error="Ошибка" />);
+    expect(screen.getByRole('button', { name: `${ru.ui.increase}: Места` })).toBe(plus);
+  });
+});
+
+describe('AppBar title button (v8)', () => {
+  it('keeps a plain heading without onTitleClick', () => {
+    render(<AppBar title="Зал у окна" subtitle="Кальянная" />);
+    expect(screen.getByRole('heading', { name: 'Зал у окна' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('turns title and subtitle into one button inside the heading', () => {
+    const onTitleClick = vi.fn();
+    render(<AppBar title="Зал у окна" subtitle="Кальянная" onTitleClick={onTitleClick} />);
+    const button = screen.getByRole('button', { name: /Зал у окна/ });
+    expect(within(screen.getByRole('heading')).getByRole('button')).toBe(button);
+    expect(button.textContent).toContain('Кальянная');
+    fireEvent.click(button);
+    expect(onTitleClick).toHaveBeenCalledTimes(1);
   });
 });
 

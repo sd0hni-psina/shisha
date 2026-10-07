@@ -8,6 +8,8 @@ import { useMeStore } from '../../store/me';
 import { pickHall } from '../../store/prefs';
 import { useSessionStore } from '../../store/session';
 import { AppBar, Button, Card, EmptyState, IconButton, Screen, SegmentedControl, Spinner } from '../../ui';
+import { OfflineBanner } from '../offline/OfflineBanner';
+import { useBrowserOffline } from '../offline/offline';
 import { ConnectionPanel } from './ConnectionPanel';
 import { PushPanel } from './PushPanel';
 import styles from './ProfileScreen.module.css';
@@ -37,6 +39,7 @@ export default function ProfileScreen() {
   const logout = useSessionStore((s) => s.logout);
   const [notice, setNotice] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const offline = useBrowserOffline();
 
   useEffect(() => {
     if (status === 'idle') {
@@ -74,6 +77,7 @@ export default function ProfileScreen() {
   return (
     <Screen scroll>
       <AppBar title={t.title} subtitle={me?.venue.name} left={<IconButton icon="back" onClick={() => void navigate('/')} ariaLabel={t.back} />} />
+      <OfflineBanner show={offline} />
       <div className={styles.body}>
         {(status === 'idle' || status === 'loading') && (
           <div className={styles.center}>
@@ -116,7 +120,13 @@ export default function ProfileScreen() {
                 </ul>
               </div>
             </Card>
-            {editsLayout && <Button title={t.layout} onClick={() => void navigate('/settings/layout')} variant="sec" size="md" icon="grid" />}
+            {editsLayout && (
+              <>
+                <Button title={t.layout} onClick={() => void navigate('/settings/layout')} variant="sec" size="md" icon="grid" />
+                <Button title={t.plan} onClick={() => void navigate('/settings/plan')} variant="sec" size="md" icon="clock" />
+                <Button title={t.staff} onClick={() => void navigate('/settings/staff')} variant="sec" size="md" icon="user" />
+              </>
+            )}
             <PushPanel timeZone={me.venue.timezone} />
             {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
             {notice !== null && (

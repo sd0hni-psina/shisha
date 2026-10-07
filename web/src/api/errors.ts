@@ -1,4 +1,5 @@
 import { ru } from '../i18n/ru';
+import type { PlanInvalidDetails, PlanInvalidReason } from './types';
 
 /** The closed list of tech.md §8. Nothing else comes from the server in error.code. */
 export type ErrorCode = keyof typeof ru.errors;
@@ -49,4 +50,22 @@ export function parseErrorBody(u: unknown): ParsedError | null {
 /** The text the client shows for a code; the server message is for logs only. */
 export function errorText(code: ErrorCode): string {
   return ru.errors[code];
+}
+
+const PLAN_REASONS: ReadonlySet<string> = new Set<PlanInvalidReason>([
+  'steps_count', 'step_kind_invalid', 'step_title_length', 'step_offset_range', 'step_repeat_range',
+  'expire_missing', 'expire_duplicate', 'expire_repeat', 'expire_not_last',
+  'grace_range', 'warn_before_range', 'missed_after_range', 'push_repeat_range', 'push_attempts_range',
+]);
+
+/** details of a plan_invalid answer (tech.md §8 v8), or null when err is anything else. */
+export function planInvalidDetails(err: unknown): PlanInvalidDetails | null {
+  if (!(err instanceof ApiError) || err.code !== 'plan_invalid' || err.details === null) {
+    return null;
+  }
+  const { reason, field } = err.details;
+  if (typeof reason !== 'string' || !PLAN_REASONS.has(reason) || typeof field !== 'string') {
+    return null;
+  }
+  return { reason: reason as PlanInvalidReason, field };
 }

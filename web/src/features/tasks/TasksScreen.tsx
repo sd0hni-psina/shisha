@@ -1,7 +1,9 @@
 import { useNavigate, useParams } from 'react-router';
 
 import { ru } from '../../i18n/ru';
-import { EmptyState, Screen } from '../../ui';
+import { useHallStore } from '../../store/hall';
+import { selectHall } from '../../store/selectors';
+import { EmptyState, Screen, Spinner } from '../../ui';
 import { HallBar, HallTabs } from '../hall/HallBar';
 import { TaskList } from '../hall/TaskList';
 import { useHallView } from '../hall/useHallView';
@@ -14,12 +16,18 @@ export default function TasksScreen() {
   const navigate = useNavigate();
   const landscape = useLandscape();
   const view = useHallView();
+  // Before the snapshot of this hall there is nothing to count: «Задач нет» would be a guess.
+  const loaded = useHallStore(selectHall)?.id === hallId;
   const empty = view.tasks.length === 0 && view.upcoming.length === 0;
   return (
     <Screen>
       <HallBar hallId={hallId} view="tasks" landscape={landscape} />
       <div className={styles.list}>
-        {empty ? (
+        {!loaded ? (
+          <div className={styles.center}>
+            <Spinner size={32} />
+          </div>
+        ) : empty ? (
           <EmptyState icon="list" title={ru.tasks.empty.title} message={ru.tasks.empty.message} />
         ) : (
           <TaskList

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import planCasesJson from '../../../contracts/fixtures/plan_cases.json';
+import planInvalidCasesJson from '../../../contracts/fixtures/plan_invalid_cases.json';
 import statusCasesJson from '../../../contracts/fixtures/status_cases.json';
 import { clockTime, dateTime, elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
-import { parsePlanCases, parseStatusCases } from './fixtures';
-import { materializePlan } from './plan';
+import { parsePlanCases, parsePlanInvalidCases, parseStatusCases } from './fixtures';
+import { materializePlan, validatePlan } from './plan';
 import { tableStatus } from './status';
 
 // The same fixtures drive the Go tests: a rule change that reaches only one side fails here.
@@ -20,6 +21,19 @@ describe('materializePlan against contracts/fixtures/plan_cases.json', () => {
     expect(got.map((e) => [e.seq, e.kind, e.title])).toEqual(c.expected.map((e) => [e.seq, e.kind, e.title]));
     // JS dates hold milliseconds, Go nanoseconds: compare instants, not strings.
     expect(got.map((e) => Date.parse(e.due_at))).toEqual(c.expected.map((e) => Date.parse(e.due_at)));
+  });
+});
+
+// tech.md §7 v8: the editor marks the same field the server names in plan_invalid.
+describe('validatePlan against contracts/fixtures/plan_invalid_cases.json', () => {
+  const cases = parsePlanInvalidCases(planInvalidCasesJson);
+
+  it('reads a non-empty fixture', () => {
+    expect(cases.length).toBeGreaterThan(0);
+  });
+
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(validatePlan(c.plan)).toEqual(c.expected);
   });
 });
 
