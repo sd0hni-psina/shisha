@@ -54,6 +54,14 @@ export function serverNow(): number {
   return Date.now() + offsetMs;
 }
 
+/**
+ * A moment the device stamped with its own clock, such as the receipt of a push, moved onto server time
+ * by the current offset, so the profile can set it next to times the server sent (tech.md §10 v7).
+ */
+export function toServerTime(deviceMs: number): number {
+  return deviceMs + offsetMs;
+}
+
 /** Server time minus device time, in milliseconds. */
 export function getOffsetMs(): number {
   return offsetMs;

@@ -117,7 +117,7 @@ export default function ProfileScreen() {
               </div>
             </Card>
             {editsLayout && <Button title={t.layout} onClick={() => void navigate('/settings/layout')} variant="sec" size="md" icon="grid" />}
-            <PushPanel />
+            <PushPanel timeZone={me.venue.timezone} />
             {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
             {notice !== null && (
               <p className={styles.notice} role="alert">

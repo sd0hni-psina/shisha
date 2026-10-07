@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deviceNow, getOffsetMs, resetClockForTests, serverNow, syncClock } from './clock';
+import { deviceNow, getOffsetMs, resetClockForTests, serverNow, syncClock, toServerTime } from './clock';
 
 const SERVER_TIME = '2026-09-23T18:04:05.000Z';
 const SERVER_MS = Date.parse(SERVER_TIME);
@@ -16,6 +16,14 @@ describe('server clock', () => {
   afterEach(() => {
     vi.useRealTimers();
     resetClockForTests();
+  });
+
+  it('moves a device stamp onto server time by the current offset', () => {
+    vi.setSystemTime(SERVER_MS - TEN_MINUTES);
+    expect(toServerTime(1_000)).toBe(1_000);
+    syncClock(SERVER_TIME);
+    const stamp = SERVER_MS - TEN_MINUTES - 60_000;
+    expect(Math.abs(toServerTime(stamp) - (SERVER_MS - 60_000))).toBeLessThanOrEqual(TOLERANCE_MS);
   });
 
   it('follows the device clock until the first sync', () => {
