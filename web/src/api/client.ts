@@ -1,3 +1,4 @@
+import { REFRESH_LOCK, withLock } from '../push/lock';
 import { ApiError, NetworkError, parseErrorBody } from './errors';
 import type { AccessToken } from './types';
 
@@ -108,7 +109,9 @@ export function refreshAccessToken(): Promise<boolean> {
 }
 
 async function runRefresh(): Promise<boolean> {
-  const answer = await send('/auth/refresh', { method: 'POST' }, null);
+  // The service worker trades the same cookie for the Android notification buttons; the shared lock keeps
+  // the two trades apart, or the rotated cookie would end this session (tech.md §10 v7).
+  const answer = await withLock(REFRESH_LOCK, () => send('/auth/refresh', { method: 'POST' }, null));
   if (answer.ok) {
     setAccessToken(decodeAccessToken(answer.body).access_token);
     return true;
