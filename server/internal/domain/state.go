@@ -62,18 +62,33 @@ func EarlyConfirmable(target EventRef, events []EventRef) bool {
 	return true
 }
 
-// ConfirmDecision says whether a confirmation goes through and whether it counts as early.
+// Ref is the part of an event the claim and confirm rules look at.
+func (e ServiceEvent) Ref() EventRef {
+	return EventRef{ID: e.ID, Seq: e.Seq, Kind: e.Kind, State: e.State, DueAt: e.DueAt}
+}
+
+// ConfirmDecision says what a confirmation does. Done means the event is already confirmed: the answer is
+// the event as it stands, with no write and no WS event. Otherwise the event confirms, early or on time.
 type ConfirmDecision struct {
+	Done  bool
 	Early bool
 }
 
-// DecideConfirm applies the confirmation rules of tech.md §7 to an event of a hookah:
-// a finished hookah refuses with ErrHookahFinished; a due event confirms; a pending event confirms
-// early only when it is the nearest pending event of its kind; anything else is ErrEventNotActionable.
-// The race of two masters on one due event is settled by the conditional UPDATE, not here.
+// DecideConfirm applies the confirmation rules of tech.md §7 v7 to an event of a hookah:
+// a finished hookah refuses with ErrHookahFinished; a confirmed event answers as it is, so the loser of a
+// race and a retry after a lost answer get the same; an expire event never confirms, since the answer to
+// an expired hookah is a finish or a replacement; a due event confirms; a pending event confirms early
+// only when it is the nearest pending event of its kind; anything else is ErrEventNotActionable.
+// The race of two masters on one event is settled by the conditional UPDATE, not here.
 func DecideConfirm(hookah HookahState, target EventRef, events []EventRef) (ConfirmDecision, error) {
 	if hookah == HookahFinished {
 		return ConfirmDecision{}, fmt.Errorf("confirm event %s: %w", target.ID, ErrHookahFinished)
+	}
+	if target.State == EventConfirmed {
+		return ConfirmDecision{Done: true}, nil
+	}
+	if target.Kind == KindExpire {
+		return ConfirmDecision{}, fmt.Errorf("confirm expire event %s: %w", target.ID, ErrEventNotActionable)
 	}
 	switch target.State {
 	case EventDue:
@@ -84,4 +99,21 @@ func DecideConfirm(hookah HookahState, target EventRef, events []EventRef) (Conf
 		}
 	}
 	return ConfirmDecision{}, fmt.Errorf("confirm event %s in state %s: %w", target.ID, target.State, ErrEventNotActionable)
+}
+
+// DecideClaim applies the claim rules of tech.md §7 v7. take is true when the event is pending or due and
+// nobody took it yet: the first taker stays. A taken or confirmed event answers as it is, with no write
+// and no WS event. Missed and cancelled events are ErrEventNotActionable, a finished hookah
+// ErrHookahFinished. The expire event of an expired hookah may be taken: its master replaces or finishes it.
+func DecideClaim(hookah HookahState, target EventRef, claimed bool) (take bool, err error) {
+	if hookah == HookahFinished {
+		return false, fmt.Errorf("claim event %s: %w", target.ID, ErrHookahFinished)
+	}
+	switch target.State {
+	case EventPending, EventDue:
+		return !claimed, nil
+	case EventConfirmed:
+		return false, nil
+	}
+	return false, fmt.Errorf("claim event %s in state %s: %w", target.ID, target.State, ErrEventNotActionable)
 }
