@@ -2,6 +2,7 @@ package push_test
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -46,6 +47,41 @@ func TestPayloadForMatchesTheSpecExample(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, specPayload, string(got))
 	httpxtest.RequireSameShape(t, []byte(specPayload), got)
+}
+
+func pushFixture(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	raw, err := os.ReadFile("../../../contracts/fixtures/push.json")
+	require.NoError(t, err)
+	var fx map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &fx))
+	return fx
+}
+
+// The shared fixture the service worker tests read holds the same payload the worker builds.
+func TestPayloadForMatchesTheSharedFixture(t *testing.T) {
+	got, err := json.Marshal(push.PayloadFor(delivery()))
+	require.NoError(t, err)
+	require.JSONEq(t, string(pushFixture(t)["payload"]), string(got))
+}
+
+// tech.md §10 v7: the expire event is taken, never confirmed, so its push offers only «Беру».
+func TestTheExpirePushOffersOnlyClaim(t *testing.T) {
+	d := push.Delivery{
+		EventID:     "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+		EventKind:   domain.KindExpire,
+		EventTitle:  "Кальян отработал ресурс",
+		DueAt:       time.Date(2026, 9, 23, 20, 0, 0, 0, time.UTC),
+		HookahID:    "4b3c2d1e-0f9a-4b8c-9d7e-6f5a4b3c2d1e",
+		HallID:      "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+		ObjectID:    "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+		ObjectLabel: "Б1",
+		ObjectKind:  domain.ObjectBarSeat,
+	}
+	got, err := json.Marshal(push.PayloadFor(d))
+	require.NoError(t, err)
+	require.JSONEq(t, string(pushFixture(t)["payload_expire"]), string(got))
+	require.NoError(t, push.PayloadFor(d).Validate())
 }
 
 func TestBarSeatTitleNamesTheBar(t *testing.T) {

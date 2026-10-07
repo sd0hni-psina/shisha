@@ -143,8 +143,18 @@ func PayloadFor(d Delivery) Payload {
 			DueAt:    d.DueAt.UTC(),
 			DeepLink: fmt.Sprintf("/hall/%s/object/%s", d.HallID, d.ObjectID),
 		},
-		Actions: []Action{{Action: "claim", Title: "Беру"}, {Action: "confirm", Title: "Выполнено"}},
+		Actions: actionsFor(d.EventKind),
 	}
+}
+
+// actionsFor gives the Android buttons. The expire event is taken, never confirmed: the answer to an
+// expired hookah is a finish or a replacement (tech.md §10 v7).
+func actionsFor(kind domain.EventKind) []Action {
+	claim := Action{Action: "claim", Title: "Беру"}
+	if kind == domain.KindExpire {
+		return []Action{claim}
+	}
+	return []Action{claim, {Action: "confirm", Title: "Выполнено"}}
 }
 
 // ObjectTitle is the notification title: "Стол 15" as in tech.md §10, "Барное место Б1" for the bar.
