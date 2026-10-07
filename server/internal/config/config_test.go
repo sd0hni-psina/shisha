@@ -85,6 +85,15 @@ func TestLoad(t *testing.T) {
 			env:  map[string]string{"PUSH_PROVIDER": "webpush", "VAPID_PUBLIC_KEY": "pub", "VAPID_PRIVATE_KEY": "priv"},
 		},
 		{
+			name: "webpush with an https subject loads",
+			env:  map[string]string{"PUSH_PROVIDER": "webpush", "VAPID_PUBLIC_KEY": "pub", "VAPID_PRIVATE_KEY": "priv", "VAPID_SUBJECT": "https://shisha-timer.duckdns.org"},
+		},
+		{
+			name:    "webpush with a bare email subject fails",
+			env:     map[string]string{"PUSH_PROVIDER": "webpush", "VAPID_PUBLIC_KEY": "pub", "VAPID_PRIVATE_KEY": "priv", "VAPID_SUBJECT": "admin@example.kz"},
+			wantErr: []string{"VAPID_SUBJECT must start with mailto: or https://"},
+		},
+		{
 			name:    "an unknown push provider fails",
 			env:     map[string]string{"PUSH_PROVIDER": "apns"},
 			wantErr: []string{"PUSH_PROVIDER must be fake or webpush"},

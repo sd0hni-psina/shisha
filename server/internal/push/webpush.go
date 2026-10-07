@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -35,9 +36,11 @@ func NewWebPushSender(publicKey, privateKey, subject string, logger *slog.Logger
 	return &WebPushSender{
 		publicKey:  publicKey,
 		privateKey: privateKey,
-		subject:    subject,
-		client:     &http.Client{Timeout: sendTimeout},
-		logger:     logger,
+		// webpush-go v1.4 prefixes mailto: to any subject that does not start with https:, so it gets the
+		// address alone; the doubled mailto:mailto: is rejected by Apple (tech.md §14 v7).
+		subject: strings.TrimPrefix(subject, "mailto:"),
+		client:  &http.Client{Timeout: sendTimeout},
+		logger:  logger,
 	}
 }
 
