@@ -1,0 +1,50 @@
+{
+  "claimed": {
+    "id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+    "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+    "seq": 4,
+    "kind": "shake",
+    "title": "Стряхните угли",
+    "due_at": "2026-09-23T18:45:00Z",
+    "state": "due",
+    "claimed_by": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "claimed_by_name": "Тимур",
+    "claimed_at": "2026-09-23T18:45:20Z",
+    "confirmed_by": null,
+    "confirmed_by_name": null,
+    "confirmed_at": null,
+    "confirmed_early": false
+  },
+  "confirmed": {
+    "id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+    "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+    "seq": 4,
+    "kind": "shake",
+    "title": "Стряхните угли",
+    "due_at": "2026-09-23T18:45:00Z",
+    "state": "confirmed",
+    "claimed_by": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "claimed_by_name": "Тимур",
+    "claimed_at": "2026-09-23T18:45:20Z",
+    "confirmed_by": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "confirmed_by_name": "Тимур",
+    "confirmed_at": "2026-09-23T18:46:30Z",
+    "confirmed_early": false
+  },
+  "confirmed_early": {
+    "id": "6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f",
+    "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+    "seq": 5,
+    "kind": "bowl",
+    "title": "Замените чашу",
+    "due_at": "2026-09-23T19:00:00Z",
+    "state": "confirmed",
+    "claimed_by": null,
+    "claimed_by_name": null,
+    "claimed_at": null,
+    "confirmed_by": "5b1d7c3e-8f2a-4c61-9e0b-3a7d2f94c815",
+    "confirmed_by_name": "Ерлан",
+    "confirmed_at": "2026-09-23T18:58:10Z",
+    "confirmed_early": true
+  }
+}
