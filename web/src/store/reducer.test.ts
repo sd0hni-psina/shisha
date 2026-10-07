@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HallObject, HallState, Hookah, ServiceEvent } from '../api/types';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withHookahAnswer, withLayoutAnswer, type HallStoreState } from './reducer';
+import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, type HallStoreState } from './reducer';
 
 const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: 'h' };
 
@@ -25,6 +25,8 @@ const claimed = (seq: number): ServerEnvelope => ({
   seq,
   data: { event_id: 'e', hookah_id: 'k', claimed_by: 's1', claimed_by_name: 'Ерлан', claimed_at: base.ts },
 });
+
+const planUpdated = (seq: number): ServerEnvelope => ({ ...base, type: 'plan.updated', seq, data: { plan: hall('Зал').plan } });
 
 const run = (envs: ServerEnvelope[], from: HallStoreState = initialHallState) => envs.reduce(reduce, from);
 
@@ -67,10 +69,18 @@ describe('hall reducer', () => {
     expect(s.seq).toBe(9);
   });
 
-  it('takes a snapshot for events of slices 4 and 5', () => {
-    const s = run([snapshot(5), claimed(6)]);
+  it('takes a snapshot for plan.updated until slice 5', () => {
+    const s = run([snapshot(5), planUpdated(6)]);
     expect(s.needsResync).toBe(true);
     expect(s.seq).toBe(6);
+  });
+
+  it('applies a claim about a hookah it does not hold as a no-op', () => {
+    const before = run([snapshot(5)]);
+    const s = run([claimed(6)], before);
+    expect(s.state).toBe(before.state);
+    expect(s.seq).toBe(6);
+    expect(s.needsResync).toBe(false);
   });
 
   it('never moves the seq on pong or error replies', () => {
@@ -228,6 +238,16 @@ describe('hookah events in the hall reducer', () => {
     expect(s.needsResync).toBe(false);
   });
 
+  it('raises a banner for a task that falls due, never for one a snapshot holds', () => {
+    const fired = { ...event('e1', 1, 'due', 5) };
+    const s = run([hall2(5, [hookah('k', '15', { events: [fired] })])]);
+    expect(s.dueAlert).toBeNull();
+    const due7 = run([hall2(5), started(6, hookah('k', '15')), due(7, fired)]);
+    expect(due7.dueAlert).toEqual({ eventId: 'e1', hookahId: 'k', objectId: '15', kind: 'shake', title: 'Стряхните угли', seq: 7 });
+    const skipped = run([due(8, event('x', 1, 'due', 5), 'yellow', 'gone')], due7);
+    expect(skipped.dueAlert).toBe(due7.dueAlert);
+  });
+
   it('follows a hookah through due, missed, expiry and finish', () => {
     const fired = { ...event('e1', 1, 'due', 5) };
     const s1 = run([hall2(5), started(6, hookah('k', '15')), due(7, fired)]);
@@ -307,5 +327,92 @@ describe('withHookahAnswer', () => {
     const s = run([hall2(5)]);
     const h = hookah('k', '15');
     expect(run([started(6, h)], withHookahAnswer(s, h)).state?.hookahs).toEqual(run([started(6, h)], s).state?.hookahs);
+  });
+});
+
+const claimOf = (seq: number, eventId: string, name = 'Тимур'): ServerEnvelope => ({
+  ...base,
+  type: 'service.claimed',
+  seq,
+  data: { event_id: eventId, hookah_id: 'k', claimed_by: 's2', claimed_by_name: name, claimed_at: '2026-09-23T18:15:20Z' },
+});
+const confirmOf = (seq: number, eventId: string, early = false): ServerEnvelope => ({
+  ...base,
+  type: 'service.confirmed',
+  seq,
+  data: {
+    event_id: eventId,
+    hookah_id: 'k',
+    confirmed_by: 's2',
+    confirmed_by_name: 'Тимур',
+    confirmed_at: '2026-09-23T18:16:30Z',
+    confirmed_early: early,
+    status: 'green',
+  },
+});
+
+// tech.md §9 v7: claims and confirmations reach the store without a snapshot.
+describe('claims and confirmations in the hall reducer', () => {
+  const due15 = event('e2', 2, 'due', 15);
+  const live = () => run([hall2(5, [hookah('k', '15', { status: 'yellow', events: [event('e1', 1, 'confirmed', 5), due15] })])]);
+
+  it('names the taker of a task and keeps the color', () => {
+    const s = run([claimOf(6, 'e2')], live());
+    const e = s.state?.hookahs[0]?.events[1];
+    expect(e).toEqual({ ...due15, claimed_by: 's2', claimed_by_name: 'Тимур', claimed_at: '2026-09-23T18:15:20Z' });
+    expect(s.state?.hookahs[0]?.status).toBe('yellow');
+    expect(s.needsResync).toBe(false);
+  });
+
+  it('marks a task done with its confirmer and takes the status of the event', () => {
+    const s = run([claimOf(6, 'e2'), confirmOf(7, 'e2')], live());
+    const e = s.state?.hookahs[0]?.events[1];
+    expect(e).toMatchObject({
+      state: 'confirmed',
+      claimed_by_name: 'Тимур',
+      confirmed_by: 's2',
+      confirmed_by_name: 'Тимур',
+      confirmed_at: '2026-09-23T18:16:30Z',
+      confirmed_early: false,
+      due_at: due15.due_at,
+    });
+    expect(s.state?.hookahs[0]?.status).toBe('green');
+    expect(s.seq).toBe(7);
+  });
+
+  it('keeps the early flag of a confirmation ahead of time', () => {
+    const s = run([confirmOf(6, 'e2', true)], live());
+    expect(s.state?.hookahs[0]?.events[1]?.confirmed_early).toBe(true);
+  });
+
+  it('gives the same store when a confirmation arrives twice in a new snapshot', () => {
+    const once = run([confirmOf(6, 'e2')], live());
+    const snap = hall2(6, once.state?.hookahs ?? []);
+    const again = run([snap, confirmOf(7, 'e2')], once);
+    expect(again.state?.hookahs).toEqual(once.state?.hookahs);
+  });
+});
+
+// tech.md §9 v7: the answer of claim and confirm reaches the screen before its WS event.
+describe('withEventAnswer', () => {
+  const due15 = event('e2', 2, 'due', 15);
+  const live = () => run([hall2(5, [hookah('k', '15', { events: [event('e1', 1, 'pending', 5), due15] })])]);
+
+  it('replaces the event of its hookah by id', () => {
+    const answer = { ...due15, claimed_by: 's2', claimed_by_name: 'Тимур', claimed_at: '2026-09-23T18:15:20Z' };
+    const s = withEventAnswer(live(), answer);
+    expect(s.state?.hookahs[0]?.events).toEqual([event('e1', 1, 'pending', 5), answer]);
+    expect(s.seq).toBe(5);
+  });
+
+  it('ignores an event of a hookah the store does not hold and a store without a snapshot', () => {
+    const s = live();
+    expect(withEventAnswer(s, { ...due15, hookah_id: 'gone' }).state).toBe(s.state);
+    expect(withEventAnswer(initialHallState, due15)).toBe(initialHallState);
+  });
+
+  it('agrees with the WS event that follows', () => {
+    const answer = { ...due15, claimed_by: 's2', claimed_by_name: 'Тимур', claimed_at: '2026-09-23T18:15:20Z' };
+    expect(run([claimOf(6, 'e2')], withEventAnswer(live(), answer)).state?.hookahs).toEqual(run([claimOf(6, 'e2')], live()).state?.hookahs);
   });
 });

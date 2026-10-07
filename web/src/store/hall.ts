@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 
 import { getAccessToken } from '../api/client';
-import type { Hookah } from '../api/types';
+import type { Hookah, ServiceEvent } from '../api/types';
 import { hallSocketUrl, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withHookahAnswer, withLayoutAnswer, type HallStoreState, type LayoutAnswer } from './reducer';
+import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, type HallStoreState, type LayoutAnswer } from './reducer';
 
 type HallStore = HallStoreState & {
   startHall: (hallId: string) => void;
@@ -14,6 +14,8 @@ type HallStore = HallStoreState & {
   applyLayoutAnswer: (answer: LayoutAnswer) => void;
   /** Puts what a hookah request answered on the map before its WS event arrives. */
   applyHookahAnswer: (hookah: Hookah) => void;
+  /** Puts what «Беру» or «Выполнено» answered on screen before its WS event arrives. */
+  applyEventAnswer: (event: ServiceEvent) => void;
 };
 
 function browserDeps(): WsDeps {
@@ -60,5 +62,6 @@ export const useHallStore = create<HallStore>((set, get) => {
     sendEcho: (payload) => client?.sendEcho(payload),
     applyLayoutAnswer: (answer) => set(withLayoutAnswer(get(), answer)),
     applyHookahAnswer: (hookah) => set(withHookahAnswer(get(), hookah)),
+    applyEventAnswer: (event) => set(withEventAnswer(get(), event)),
   };
 });

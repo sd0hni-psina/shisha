@@ -4,6 +4,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -62,6 +63,47 @@ func TestWebPushSenderTalksVAPIDToThePushService(t *testing.T) {
 			require.Equal(t, "high", got.Header.Get("Urgency"))
 			require.Equal(t, "300", got.Header.Get("TTL"))
 			require.NotContains(t, string(body), "Стряхните угли")
+		})
+	}
+}
+
+// vapidSubject reads the sub claim of the VAPID JWT in "vapid t=<jwt>, k=<key>".
+func vapidSubject(t *testing.T, header string) string {
+	t.Helper()
+	token := strings.TrimPrefix(strings.SplitN(header, ",", 2)[0], "vapid t=")
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+	var claims struct {
+		Sub string `json:"sub"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &claims))
+	return claims.Sub
+}
+
+// tech.md §14 v7: webpush-go prefixes mailto: to any subject that does not start with https:, so the
+// sender hands it the address alone; Apple rejects the doubled mailto:mailto:.
+func TestWebPushSenderSendsTheVAPIDSubjectOnce(t *testing.T) {
+	vapidPrivate, vapidPublic, err := webpush.GenerateVAPIDKeys()
+	require.NoError(t, err)
+	for subject, want := range map[string]string{
+		"mailto:admin@example.kz":          "mailto:admin@example.kz",
+		"https://shisha-timer.duckdns.org": "https://shisha-timer.duckdns.org",
+	} {
+		t.Run(subject, func(t *testing.T) {
+			var auth string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				auth = r.Header.Get("Authorization")
+				w.WriteHeader(http.StatusCreated)
+			}))
+			t.Cleanup(srv.Close)
+			sub := browserKeys(t)
+			sub.Endpoint = srv.URL + "/push/abc"
+			sender := push.NewWebPushSender(vapidPublic, vapidPrivate, subject, slog.New(slog.DiscardHandler)).WithClient(srv.Client())
+			_, err := sender.Send(t.Context(), sub, push.PayloadFor(delivery()))
+			require.NoError(t, err)
+			require.Equal(t, want, vapidSubject(t, auth))
 		})
 	}
 }

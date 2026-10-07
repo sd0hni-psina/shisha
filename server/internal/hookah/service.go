@@ -241,6 +241,136 @@ func (s *Service) Finish(ctx context.Context, a Actor, hookahID string, in domai
 	return h, nil
 }
 
+// task reads the hookah of an event of the venue under a share lock and finds the event in it.
+func (s *Service) task(ctx context.Context, tx pgx.Tx, venueID, eventID string) (Live, domain.ServiceEvent, error) {
+	hookahID, err := s.cfg.Hookahs.HookahOfEvent(ctx, tx, venueID, eventID)
+	if err != nil {
+		return Live{}, domain.ServiceEvent{}, err
+	}
+	live, err := s.cfg.Hookahs.Share(ctx, tx, venueID, hookahID)
+	if err != nil {
+		return Live{}, domain.ServiceEvent{}, err
+	}
+	e, ok := findEvent(live.Hookah, eventID)
+	if !ok {
+		return Live{}, domain.ServiceEvent{}, fmt.Errorf("event %s missing from hookah %s: %w", eventID, hookahID, domain.ErrNotFound)
+	}
+	return live, e, nil
+}
+
+// event reads one event as it stands after the transaction's own writes, with its hookah at now.
+func (s *Service) event(ctx context.Context, tx pgx.Tx, hookahID, eventID string, now time.Time) (domain.Hookah, domain.ServiceEvent, error) {
+	h, err := s.current(ctx, tx, hookahID, now)
+	if err != nil {
+		return domain.Hookah{}, domain.ServiceEvent{}, err
+	}
+	e, ok := findEvent(h, eventID)
+	if !ok {
+		return domain.Hookah{}, domain.ServiceEvent{}, fmt.Errorf("event %s missing from hookah %s", eventID, hookahID)
+	}
+	return h, e, nil
+}
+
+// Claim is POST /service-events/{id}/claim: the first taker of a pending or due task stays (tech.md §7
+// v7). A taken or confirmed task answers as it stands and tells nobody.
+func (s *Service) Claim(ctx context.Context, a Actor, eventID string) (domain.ServiceEvent, error) {
+	var out domain.ServiceEvent
+	err := s.write(ctx, "claim event", a.VenueID, func(tx pgx.Tx, now time.Time) ([]message, error) {
+		live, e, err := s.task(ctx, tx, a.VenueID, eventID)
+		if err != nil {
+			return nil, err
+		}
+		take, err := domain.DecideClaim(live.Hookah.State, e.Ref(), e.ClaimedBy != nil)
+		if err != nil {
+			return nil, err
+		}
+		taken := false
+		if take {
+			if taken, err = s.cfg.Hookahs.Claim(ctx, tx, eventID, a.StaffID, now); err != nil {
+				return nil, err
+			}
+		}
+		h, e, err := s.event(ctx, tx, live.Hookah.ID, eventID, now)
+		if err != nil {
+			return nil, err
+		}
+		out = e
+		if !taken {
+			if take {
+				// The conditional update lost to another process: the event as it stands decides the answer.
+				if _, err := domain.DecideClaim(h.State, e.Ref(), e.ClaimedBy != nil); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
+		}
+		return []message{{h.HallID, realtime.TypeServiceClaimed, realtime.ServiceClaimedData{
+			EventID: e.ID, HookahID: h.ID, ClaimedBy: *e.ClaimedBy, ClaimedByName: *e.ClaimedByName, ClaimedAt: *e.ClaimedAt,
+		}}}, nil
+	})
+	if err != nil {
+		return domain.ServiceEvent{}, err
+	}
+	return out, nil
+}
+
+// Confirm is POST /service-events/{id}/confirm: a due task, or the nearest pending one of its kind, is
+// done (tech.md §7 v7). Every deadline stays where it was. A confirmed task answers as it stands, so the
+// loser of a race of two masters gets the winner's confirmation, not a conflict.
+func (s *Service) Confirm(ctx context.Context, a Actor, eventID string) (domain.ServiceEvent, error) {
+	var out domain.ServiceEvent
+	err := s.write(ctx, "confirm event", a.VenueID, func(tx pgx.Tx, now time.Time) ([]message, error) {
+		live, e, err := s.task(ctx, tx, a.VenueID, eventID)
+		if err != nil {
+			return nil, err
+		}
+		refs := make([]domain.EventRef, len(live.Hookah.Events))
+		for i, x := range live.Hookah.Events {
+			refs[i] = x.Ref()
+		}
+		d, err := domain.DecideConfirm(live.Hookah.State, e.Ref(), refs)
+		if err != nil {
+			return nil, err
+		}
+		confirmed := false
+		if !d.Done {
+			if confirmed, err = s.cfg.Hookahs.Confirm(ctx, tx, eventID, a.StaffID, d.Early, now); err != nil {
+				return nil, err
+			}
+		}
+		h, e, err := s.event(ctx, tx, live.Hookah.ID, eventID, now)
+		if err != nil {
+			return nil, err
+		}
+		out = e
+		if !confirmed {
+			// Nothing was written: the event was confirmed before, or the conditional update lost to another
+			// process. Either way the event as it stands decides the answer.
+			if e.State != domain.EventConfirmed {
+				return nil, fmt.Errorf("confirm event %s in state %s: %w", eventID, e.State, domain.ErrEventNotActionable)
+			}
+			return nil, nil
+		}
+		return []message{{h.HallID, realtime.TypeServiceConfirmed, realtime.ServiceConfirmedData{
+			EventID: e.ID, HookahID: h.ID, ConfirmedBy: *e.ConfirmedBy, ConfirmedByName: *e.ConfirmedByName,
+			ConfirmedAt: *e.ConfirmedAt, ConfirmedEarly: e.ConfirmedEarly, Status: h.Status,
+		}}}, nil
+	})
+	if err != nil {
+		return domain.ServiceEvent{}, err
+	}
+	return out, nil
+}
+
+func findEvent(h domain.Hookah, id string) (domain.ServiceEvent, bool) {
+	for _, e := range h.Events {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return domain.ServiceEvent{}, false
+}
+
 // State is GET /halls/{id}/state: the snapshot of HallState with the members the hub sees in the room.
 func (s *Service) State(ctx context.Context, venueID, hallID string) (domain.HallState, error) {
 	state, err := s.HallState(ctx, venueID, hallID, s.cfg.Clock())

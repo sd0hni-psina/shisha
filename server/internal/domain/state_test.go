@@ -50,6 +50,9 @@ func TestDecideConfirm(t *testing.T) {
 	events := []domain.EventRef{
 		ev("check", 1, domain.KindCheck, domain.EventConfirmed, 5),
 		ev("shake15", 2, domain.KindShake, domain.EventDue, 15),
+		ev("check20", 8, domain.KindCheck, domain.EventMissed, 20),
+		ev("custom50", 9, domain.KindCustom, domain.EventCancelled, 50),
+		ev("expire80due", 10, domain.KindExpire, domain.EventDue, 80),
 		ev("replace30", 3, domain.KindReplace, domain.EventPending, 30),
 		ev("shake45", 4, domain.KindShake, domain.EventPending, 45),
 		ev("bowl60", 5, domain.KindBowl, domain.EventPending, 60),
@@ -62,19 +65,24 @@ func TestDecideConfirm(t *testing.T) {
 	}
 
 	cases := []struct {
-		name      string
-		hookah    domain.HookahState
-		target    string
-		wantEarly bool
-		wantErr   error
+		name    string
+		hookah  domain.HookahState
+		target  string
+		want    domain.ConfirmDecision
+		wantErr error
 	}{
-		{"a due event confirms and is not early", domain.HookahActive, "shake15", false, nil},
-		{"the nearest pending event of its kind confirms early", domain.HookahActive, "shake45", true, nil},
-		{"a later pending event of the same kind is not actionable", domain.HookahActive, "shake75", false, domain.ErrEventNotActionable},
-		{"the only pending replace confirms early", domain.HookahActive, "replace30", true, nil},
-		{"an already confirmed event is not actionable", domain.HookahActive, "check", false, domain.ErrEventNotActionable},
-		{"an expired hookah still accepts a due confirmation", domain.HookahExpired, "shake15", false, nil},
-		{"a finished hookah refuses any confirmation", domain.HookahFinished, "shake15", false, domain.ErrHookahFinished},
+		{"a due event confirms and is not early", domain.HookahActive, "shake15", domain.ConfirmDecision{}, nil},
+		{"the nearest pending event of its kind confirms early", domain.HookahActive, "shake45", domain.ConfirmDecision{Early: true}, nil},
+		{"a later pending event of the same kind is not actionable", domain.HookahActive, "shake75", domain.ConfirmDecision{}, domain.ErrEventNotActionable},
+		{"the only pending replace confirms early", domain.HookahActive, "replace30", domain.ConfirmDecision{Early: true}, nil},
+		{"an already confirmed event answers as it is", domain.HookahActive, "check", domain.ConfirmDecision{Done: true}, nil},
+		{"a missed event is not actionable", domain.HookahActive, "check20", domain.ConfirmDecision{}, domain.ErrEventNotActionable},
+		{"a cancelled event is not actionable", domain.HookahActive, "custom50", domain.ConfirmDecision{}, domain.ErrEventNotActionable},
+		{"the pending expire event never confirms early", domain.HookahActive, "expire80", domain.ConfirmDecision{}, domain.ErrEventNotActionable},
+		{"the due expire event of an expired hookah never confirms", domain.HookahExpired, "expire80due", domain.ConfirmDecision{}, domain.ErrEventNotActionable},
+		{"an expired hookah still accepts a due confirmation", domain.HookahExpired, "shake15", domain.ConfirmDecision{}, nil},
+		{"a finished hookah refuses any confirmation", domain.HookahFinished, "shake15", domain.ConfirmDecision{}, domain.ErrHookahFinished},
+		{"a finished hookah refuses a confirmed event too", domain.HookahFinished, "check", domain.ConfirmDecision{}, domain.ErrHookahFinished},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,9 +92,51 @@ func TestDecideConfirm(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, tc.wantEarly, d.Early)
+			require.Equal(t, tc.want, d)
 		})
 	}
+}
+
+func TestDecideClaim(t *testing.T) {
+	ref := func(kind domain.EventKind, state domain.EventState) domain.EventRef {
+		return domain.EventRef{ID: "e", Seq: 2, Kind: kind, State: state, DueAt: time.Date(2026, 9, 23, 18, 15, 0, 0, time.UTC)}
+	}
+	cases := []struct {
+		name     string
+		hookah   domain.HookahState
+		target   domain.EventRef
+		claimed  bool
+		wantTake bool
+		wantErr  error
+	}{
+		{"a free due event is taken", domain.HookahActive, ref(domain.KindShake, domain.EventDue), false, true, nil},
+		{"a free pending event is taken", domain.HookahActive, ref(domain.KindShake, domain.EventPending), false, true, nil},
+		{"a taken due event answers with its first taker", domain.HookahActive, ref(domain.KindShake, domain.EventDue), true, false, nil},
+		{"a taken pending event answers with its first taker", domain.HookahActive, ref(domain.KindShake, domain.EventPending), true, false, nil},
+		{"a confirmed event answers as it is", domain.HookahActive, ref(domain.KindShake, domain.EventConfirmed), false, false, nil},
+		{"a missed event is not actionable", domain.HookahActive, ref(domain.KindShake, domain.EventMissed), false, false, domain.ErrEventNotActionable},
+		{"a taken missed event is not actionable", domain.HookahActive, ref(domain.KindShake, domain.EventMissed), true, false, domain.ErrEventNotActionable},
+		{"a cancelled event is not actionable", domain.HookahActive, ref(domain.KindShake, domain.EventCancelled), false, false, domain.ErrEventNotActionable},
+		{"the due expire event of an expired hookah is taken", domain.HookahExpired, ref(domain.KindExpire, domain.EventDue), false, true, nil},
+		{"a finished hookah refuses a claim", domain.HookahFinished, ref(domain.KindShake, domain.EventDue), false, false, domain.ErrHookahFinished},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			take, err := domain.DecideClaim(tc.hookah, tc.target, tc.claimed)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantTake, take)
+		})
+	}
+}
+
+func TestServiceEventRef(t *testing.T) {
+	due := time.Date(2026, 9, 23, 18, 15, 0, 0, time.UTC)
+	e := domain.ServiceEvent{ID: "e", Seq: 4, Kind: domain.KindShake, State: domain.EventDue, DueAt: due}
+	require.Equal(t, domain.EventRef{ID: "e", Seq: 4, Kind: domain.KindShake, State: domain.EventDue, DueAt: due}, e.Ref())
 }
 
 func TestEarlyConfirmableBreaksTiesBySeq(t *testing.T) {

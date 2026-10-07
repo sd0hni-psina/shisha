@@ -47,7 +47,8 @@ function isUuid(u: unknown): u is string {
   return typeof u === 'string' && UUID.test(u);
 }
 
-function parseData(u: unknown): PushData | null {
+/** Parses `data` of a push payload, as a notification keeps it: ids, kind, due_at and the deep link. */
+export function parsePushData(u: unknown): PushData | null {
   if (!isRecord(u)) {
     return null;
   }
@@ -87,7 +88,7 @@ export function parsePushPayload(u: unknown): PushPayload | null {
   if (typeof title !== 'string' || title === '' || typeof body !== 'string') {
     return null;
   }
-  const data = parseData(u.data);
+  const data = parsePushData(u.data);
   if (data === null || tag !== `event-${data.event_id}` || renotify !== true) {
     return null;
   }

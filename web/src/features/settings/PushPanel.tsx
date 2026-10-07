@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-import { getVapidKey } from '../../api/endpoints';
+import { getPushState } from '../../api/endpoints';
+import type { PushState } from '../../api/types';
+import { dateTime } from '../../domain/countdown';
 import { ru } from '../../i18n/ru';
 import { permissionState, pushSupport, requestPermission, type PermissionState } from '../../push/permission';
+import { readReceipt } from '../../push/receipt';
 import { isIos, isStandalone } from '../../push/standalone';
-import { PushUnsupportedError, subscribePush } from '../../push/subscribe';
-import { enablePush } from '../../push/sync';
+import { currentSubscription } from '../../push/subscribe';
+import { enablePush, type PushOutcome } from '../../push/sync';
 import { pushApi } from '../../store/session';
 import { Badge, Button, Card, type IconName, type Tone } from '../../ui';
+import { toServerTime } from '../../ws/clock';
 import styles from './PushPanel.module.css';
 
 const t = ru.push;
@@ -19,12 +23,33 @@ const PERMISSION: Record<PermissionState, { tone: Tone; icon: IconName }> = {
   unsupported: { tone: 'neutral', icon: 'close' },
 };
 
+/** What the panel says after a subscription attempt that did not subscribe. */
+const OUTCOME_HINT: Record<Exclude<PushOutcome, 'subscribed'>, string | null> = {
+  needs_install: t.installHint,
+  unsupported: t.unsupported,
+  default: null,
+  denied: t.deniedHint,
+  no_vapid: t.noVapid,
+  failed: ru.errors.internal,
+};
+
+type PushInfo = { server: PushState | null; received: number | null };
+
+/** The server side of this device's subscription and the receipt the service worker wrote down. */
+async function loadPushInfo(): Promise<PushInfo> {
+  const [server, received] = await Promise.all([getPushState().catch(() => null), readReceipt()]);
+  return { server, received };
+}
+
+type Props = { timeZone: string };
+
 /**
- * Push diagnostics of slice 0: whether this device can get notifications at all, the permission
- * request, and a subscription to paste into `api pushtest` for the manual test push (tech.md §14 v3).
- * Every browser API goes through src/push (CLAUDE.md §7).
+ * The notification block of the profile (tech.md §12 v7): whether this device can get notifications,
+ * the permission, the subscription the server holds, and when a push last went out and last arrived
+ * here; a gap between the two is a push channel gone quiet. The subscription JSON stays for the manual
+ * `api pushtest` (tech.md §14 v3). Every browser API goes through src/push (CLAUDE.md §7).
  */
-export function PushPanel() {
+export function PushPanel({ timeZone }: Props) {
   const support = pushSupport();
   const standalone = isStandalone();
   const ios = isIos();
@@ -33,8 +58,29 @@ export function PushPanel() {
   const [subscription, setSubscription] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [server, setServer] = useState<PushState | null>(null);
+  const [received, setReceived] = useState<number | null>(null);
 
   const available = support.serviceWorker && support.pushManager;
+
+  const show = useCallback((info: PushInfo) => {
+    setServer(info.server);
+    setReceived(info.received);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void loadPushInfo().then((info) => {
+      if (alive) {
+        show(info);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [show]);
+
+  const when = (ms: number | null) => (ms === null ? t.never : dateTime(ms, timeZone));
 
   const allow = async () => {
     setBusy(true);
@@ -57,15 +103,15 @@ export function PushPanel() {
   const subscribe = async () => {
     setBusy(true);
     try {
-      const { public_key } = await getVapidKey();
-      if (public_key === '') {
-        setHint(t.noVapid);
+      const outcome = await enablePush(pushApi, { prompt: false });
+      if (outcome !== 'subscribed') {
+        setHint(OUTCOME_HINT[outcome]);
         return;
       }
-      setSubscription(JSON.stringify(await subscribePush(public_key), null, 2));
       setHint(null);
-    } catch (err) {
-      setHint(err instanceof PushUnsupportedError ? t.unsupported : ru.errors.internal);
+      const json = await currentSubscription();
+      setSubscription(json === null ? null : JSON.stringify(json, null, 2));
+      show(await loadPushInfo());
     } finally {
       setBusy(false);
     }
@@ -100,6 +146,18 @@ export function PushPanel() {
           <dd>
             <Badge title={t.permissions[permission]} tone={PERMISSION[permission].tone} icon={PERMISSION[permission].icon} />
           </dd>
+          {server !== null && (
+            <>
+              <dt>{t.server}</dt>
+              <dd>
+                <Badge title={server.subscribed ? t.serverOn : t.serverOff} tone={server.subscribed ? 'green' : 'neutral'} icon={server.subscribed ? 'check' : 'close'} />
+              </dd>
+              <dt>{t.lastSent}</dt>
+              <dd className={styles.mono}>{when(server.last_sent_at === null ? null : Date.parse(server.last_sent_at))}</dd>
+            </>
+          )}
+          <dt>{t.lastReceived}</dt>
+          <dd className={styles.mono}>{when(received === null ? null : toServerTime(received))}</dd>
         </dl>
         {hint !== null && <p className={styles.hint}>{hint}</p>}
         {permission !== 'granted' ? (

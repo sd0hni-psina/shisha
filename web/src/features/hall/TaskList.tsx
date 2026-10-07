@@ -1,7 +1,7 @@
 import type { Task } from '../../domain/tasks';
 import { formatClock } from '../../domain/countdown';
 import { ru } from '../../i18n/ru';
-import { Card, TaskRow } from '../../ui';
+import { Badge, Card, TaskRow } from '../../ui';
 import { deadlineText, taskTitle } from './format';
 import styles from './HallScreen.module.css';
 
@@ -12,6 +12,11 @@ type Props = {
   now: number;
   onOpen: (objectId: string) => void;
 };
+
+/** The taker of a task, tech.md §12 v7: the row stays one tap target that opens the object. */
+function taker(task: Task) {
+  return task.claimedBy === null ? undefined : <Badge title={task.claimedBy} tone="accent" icon="hand" />;
+}
 
 /** «Требуют внимания» and «Дальше» as rows (tech.md §12 v6): /hall/:hallId/tasks and the landscape side. */
 export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
@@ -28,6 +33,7 @@ export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
                 title={taskTitle(task)}
                 timeText={deadlineText(task.deadlineMs, now)}
                 tone={task.tone}
+                right={taker(task)}
                 onClick={() => onOpen(task.objectId)}
               />
             ))}
@@ -45,6 +51,7 @@ export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
                 title={taskTitle(task)}
                 timeText={formatClock(Math.max(0, task.deadlineMs - now))}
                 tone={task.tone}
+                right={taker(task)}
                 onClick={() => onOpen(task.objectId)}
               />
             ))}

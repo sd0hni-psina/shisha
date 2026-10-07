@@ -70,6 +70,20 @@ describe('parseEnvelope rejects', () => {
     ['a due task with a broken event', { ...pong, type: 'service.due', data: { event: { id: 'e' }, hookah_id: 'k', object_id: 'o', object_label: '7', status: 'yellow' } }],
     ['a transfer without its target', { ...pong, type: 'hookah.transferred', data: { hookah_id: 'k', from_object_id: 'o', moved_by: 's', status: 'green' } }],
     ['a layout without its hall', { ...pong, type: 'layout.updated', data: { hall_id: 'h', objects: [] } }],
+    ['a claim without the taker name', { ...pong, type: 'service.claimed', data: { event_id: 'e', hookah_id: 'k', claimed_by: 's', claimed_at: 't' } }],
+    ['a claim with a numeric taker', { ...pong, type: 'service.claimed', data: { event_id: 'e', hookah_id: 'k', claimed_by: 1, claimed_by_name: 'n', claimed_at: 't' } }],
+    [
+      'a confirmation without its early flag',
+      { ...pong, type: 'service.confirmed', data: { event_id: 'e', hookah_id: 'k', confirmed_by: 's', confirmed_by_name: 'n', confirmed_at: 't', status: 'green' } },
+    ],
+    [
+      'a confirmation with a status outside the list',
+      {
+        ...pong,
+        type: 'service.confirmed',
+        data: { event_id: 'e', hookah_id: 'k', confirmed_by: 's', confirmed_by_name: 'n', confirmed_at: 't', confirmed_early: false, status: 'blue' },
+      },
+    ],
     [
       'a layout with a broken object',
       {

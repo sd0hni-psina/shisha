@@ -4,11 +4,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"shisha/server/internal/apitest"
 	"shisha/server/internal/domain"
+	"shisha/server/internal/httpx/httpxtest"
 	"shisha/server/internal/push"
 	"shisha/server/internal/staff"
 	"shisha/server/seed"
@@ -195,4 +197,67 @@ func TestUnsubscribeStopsOnlyTheCallersSubscription(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, unsubscribe(erlan))
 	require.True(t, subByEndpoint(t, env, endpointA).Expired)
 	require.Equal(t, http.StatusNoContent, unsubscribe(erlan), "a repeat answers the same")
+}
+
+func pushState(t *testing.T, h http.Handler, token string) (domain.PushState, *httptest.ResponseRecorder) {
+	t.Helper()
+	rec := apitest.Do(t, h, apitest.Request{Method: http.MethodGet, Path: "/api/v1/push/subscriptions/current", Token: token})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	return apitest.Decode[domain.PushState](t, rec), rec
+}
+
+// sentTo records a delivery of a seeded event to the subscription with this endpoint.
+func sentTo(t *testing.T, env *apitest.Env, endpoint string, attempt int, status string, sentAt *time.Time) {
+	t.Helper()
+	_, err := env.Pool.Exec(t.Context(), `
+		insert into push_deliveries (service_event_id, subscription_id, attempt, status, sent_at)
+		select (select id from service_events order by due_at limit 1), id, $2, $3, $4
+		from push_subscriptions where endpoint = $1`, endpoint, attempt, status, sentAt)
+	require.NoError(t, err)
+}
+
+// tech.md §8 v7: the profile learns whether this device is subscribed and when the push service last
+// took a push for it.
+func TestCurrentSubscriptionShowsTheLastSentPushOfThisSession(t *testing.T) {
+	const endpointOther = "https://fcm.googleapis.com/fcm/send/device-b"
+	env, h := subsAPI(t)
+	token, _ := env.Login(t, "Ерлан", "device-0001")
+	other, _ := env.Login(t, "Тимур", "device-0002")
+	fx := pushFixture(t)
+
+	st, rec := pushState(t, h, token)
+	require.Equal(t, domain.PushState{}, st)
+	require.JSONEq(t, string(fx["state_empty"]), rec.Body.String())
+
+	require.Equal(t, http.StatusNoContent, subscribe(t, h, token, subscription(endpointA)).Code)
+	require.Equal(t, http.StatusNoContent, subscribe(t, h, other, subscription(endpointOther)).Code)
+	st, _ = pushState(t, h, token)
+	require.Equal(t, domain.PushState{Subscribed: true}, st)
+
+	first := env.Clock.Now().Add(-10 * time.Minute)
+	last := env.Clock.Now().Add(-2 * time.Minute)
+	later := env.Clock.Now().Add(-time.Minute)
+	sentTo(t, env, endpointA, 1, "sent", &first)
+	sentTo(t, env, endpointA, 2, "sent", &last)
+	sentTo(t, env, endpointA, 3, "failed", nil)
+	sentTo(t, env, endpointOther, 1, "sent", &later)
+
+	st, rec = pushState(t, h, token)
+	require.True(t, st.Subscribed)
+	require.NotNil(t, st.LastSentAt)
+	require.True(t, st.LastSentAt.Equal(last), "the latest sent push of this session, not of another device")
+	httpxtest.RequireSameShape(t, fx["state"], rec.Body.Bytes())
+
+	// The push service forgot the subscription: the device must subscribe again, the history stays.
+	_, err := env.Pool.Exec(t.Context(), `update push_subscriptions set expired_at = now() where endpoint = $1`, endpointA)
+	require.NoError(t, err)
+	st, _ = pushState(t, h, token)
+	require.False(t, st.Subscribed)
+	require.True(t, st.LastSentAt.Equal(last))
+}
+
+func TestCurrentSubscriptionNeedsASession(t *testing.T) {
+	_, h := subsAPI(t)
+	rec := apitest.Do(t, h, apitest.Request{Method: http.MethodGet, Path: "/api/v1/push/subscriptions/current"})
+	apitest.RequireError(t, rec, http.StatusUnauthorized, "unauthorized")
 }

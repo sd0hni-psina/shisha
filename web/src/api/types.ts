@@ -1,4 +1,4 @@
-// Shared types of tech.md §11 (v2 to v5). Field names are snake_case on the wire and here alike:
+// Shared types of tech.md §11 (v2 to v7). Field names are snake_case on the wire and here alike:
 // no conversion at the boundary. A field appears in tech.md first, then here.
 
 export type Role = 'owner' | 'admin' | 'master';
@@ -121,3 +121,6 @@ export type TransferInput = { to_object_id: string };
 
 // v6: POST /hookahs/{hookah_id}/finish
 export type FinishInput = { reason: FinishReason };
+
+// GET /push/subscriptions/current (v7)
+export type PushState = { subscribed: boolean; last_sent_at: string | null };

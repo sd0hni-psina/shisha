@@ -146,6 +146,11 @@ func Load(getenv func(string) string) (Config, error) {
 				errs = append(errs, fmt.Errorf("%s is required when PUSH_PROVIDER=webpush", key))
 			}
 		}
+		// RFC 8292 wants a mailto: or https: URI; a bare address would reach webpush-go as is and a
+		// typo would only show up as pushes Apple refuses (tech.md §14 v7).
+		if s := cfg.VAPIDSubject; s != "" && !strings.HasPrefix(s, "mailto:") && !strings.HasPrefix(s, "https://") {
+			errs = append(errs, fmt.Errorf("VAPID_SUBJECT must start with mailto: or https://, got %q", s))
+		}
 	default:
 		errs = append(errs, fmt.Errorf("PUSH_PROVIDER must be fake or webpush, got %q", cfg.PushProvider))
 	}

@@ -24,10 +24,12 @@ func NewHandler(svc *Service, guard func(http.Handler) http.Handler) *Handler {
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	routes := map[string]http.HandlerFunc{
-		"POST /api/v1/objects/{object_id}/hookah":   h.start,
-		"POST /api/v1/hookahs/{hookah_id}/transfer": h.transfer,
-		"POST /api/v1/hookahs/{hookah_id}/finish":   h.finish,
-		"GET /api/v1/halls/{hall_id}/state":         h.state,
+		"POST /api/v1/objects/{object_id}/hookah":        h.start,
+		"POST /api/v1/hookahs/{hookah_id}/transfer":      h.transfer,
+		"POST /api/v1/hookahs/{hookah_id}/finish":        h.finish,
+		"GET /api/v1/halls/{hall_id}/state":              h.state,
+		"POST /api/v1/service-events/{event_id}/claim":   h.claim,
+		"POST /api/v1/service-events/{event_id}/confirm": h.confirm,
 	}
 	for pattern, fn := range routes {
 		mux.Handle(pattern, h.guard(fn))
@@ -100,4 +102,23 @@ func (h *Handler) state(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := h.svc.State(r.Context(), a.VenueID, r.PathValue("hall_id"))
 	reply(w, r, http.StatusOK, state, err)
+}
+
+// claim and confirm do not read the body (tech.md §8 v7).
+func (h *Handler) claim(w http.ResponseWriter, r *http.Request) {
+	a, ok := decode(w, r, nil)
+	if !ok {
+		return
+	}
+	event, err := h.svc.Claim(r.Context(), a, r.PathValue("event_id"))
+	reply(w, r, http.StatusOK, event, err)
+}
+
+func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
+	a, ok := decode(w, r, nil)
+	if !ok {
+		return
+	}
+	event, err := h.svc.Confirm(r.Context(), a, r.PathValue("event_id"))
+	reply(w, r, http.StatusOK, event, err)
 }

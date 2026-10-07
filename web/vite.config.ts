@@ -22,7 +22,7 @@ export default defineConfig({
       manifest: false,
       injectManifest: {
         // Shell, fonts, icons and sound only. /api never lands in dist, so it is never precached.
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest,mp3}'],
+        globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest,wav}'],
       },
       devOptions: { enabled: false },
     }),

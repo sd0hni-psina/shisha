@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import planCasesJson from '../../../contracts/fixtures/plan_cases.json';
 import statusCasesJson from '../../../contracts/fixtures/status_cases.json';
-import { clockTime, elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
+import { clockTime, dateTime, elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
 import { parsePlanCases, parseStatusCases } from './fixtures';
 import { materializePlan } from './plan';
 import { tableStatus } from './status';
@@ -66,6 +66,13 @@ describe('countdown', () => {
     expect(clockTime(at, 'Asia/Atyrau')).toBe('20:58');
     expect(clockTime(at, 'UTC')).toBe('15:58');
     expect(clockTime(at, 'Mars/Olympus')).toBe('15:58');
+  });
+
+  it('dateTime shows day, month and the venue clock, and survives an unknown zone', () => {
+    const at = Date.parse('2026-09-23T20:58:00Z');
+    expect(dateTime(at, 'Asia/Atyrau')).toBe('24.09 01:58');
+    expect(dateTime(at, 'UTC')).toBe('23.09 20:58');
+    expect(dateTime(at, 'Mars/Olympus')).toBe('23.09 20:58');
   });
 
   it('remainingMs turns negative after the deadline and elapsedMs counts from the start', () => {

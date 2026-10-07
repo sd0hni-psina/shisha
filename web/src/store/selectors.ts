@@ -16,3 +16,4 @@ export const selectHall = (s: HallStoreState) => s.state?.hall ?? null;
 export const selectObjects = (s: HallStoreState) => s.state?.objects ?? NO_OBJECTS;
 export const selectHookahs = (s: HallStoreState) => s.state?.hookahs ?? NO_HOOKAHS;
 export const selectPlan = (s: HallStoreState) => s.state?.plan ?? null;
+export const selectDueAlert = (s: HallStoreState) => s.dueAlert;

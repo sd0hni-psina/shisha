@@ -53,6 +53,16 @@ func (s *Service) Unsubscribe(ctx context.Context, sessionID, endpoint string) e
 	return nil
 }
 
+// State is GET /push/subscriptions/current: whether the session has a live subscription and when the
+// push service last took a push for it (tech.md §8 v7).
+func (s *Service) State(ctx context.Context, sessionID string) (domain.PushState, error) {
+	st, err := s.repo.SessionState(ctx, s.pool, sessionID)
+	if err != nil {
+		return domain.PushState{}, fmt.Errorf("push state: %w", err)
+	}
+	return st, nil
+}
+
 func validSubscription(in domain.PushSubscriptionInput) error {
 	u, err := url.Parse(in.Endpoint)
 	switch {

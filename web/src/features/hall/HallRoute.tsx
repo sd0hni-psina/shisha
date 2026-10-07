@@ -7,6 +7,7 @@ import { useMeStore } from '../../store/me';
 import { storeSelectedHall } from '../../store/prefs';
 import { selectHall, selectLastError } from '../../store/selectors';
 import { EmptyState, Screen, Toast } from '../../ui';
+import { useHallAlerts } from './alerts';
 import { useNotice } from './notice';
 import styles from './HallScreen.module.css';
 
@@ -38,6 +39,12 @@ function NoticeHost() {
       />
     </div>
   );
+}
+
+/** Banners, sound, badge and notification cleanup; its own component, so its every-second render stays here. */
+function HallAlerts({ hallId }: { hallId: string }) {
+  useHallAlerts(hallId);
+  return null;
 }
 
 /**
@@ -80,6 +87,7 @@ export default function HallRoute() {
     <>
       <Outlet />
       <NoticeHost />
+      <HallAlerts hallId={hallId} />
     </>
   );
 }

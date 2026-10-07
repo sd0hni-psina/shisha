@@ -6,6 +6,9 @@ import type { WsStatus } from '../ws/client';
 
 export type EchoRecord = { payload: unknown; from_staff_id: string; seq: number };
 
+/** The last task that fell due over WS in this hall, for the in-app banner (tech.md §10 v7). */
+export type DueAlert = { eventId: string; hookahId: string; objectId: string; kind: ServiceEvent['kind']; title: string; seq: number };
+
 export type HallStoreState = {
   hallId: string | null;
   connection: WsStatus;
@@ -16,6 +19,8 @@ export type HallStoreState = {
   lastError: { code: string; message: string } | null;
   /** The store fell out of step with the server and must take a fresh snapshot. */
   needsResync: boolean;
+  /** Set by service.due only: a snapshot never raises a banner for tasks it merely contains. */
+  dueAlert: DueAlert | null;
 };
 
 export const initialHallState: HallStoreState = {
@@ -26,6 +31,7 @@ export const initialHallState: HallStoreState = {
   lastEcho: null,
   lastError: null,
   needsResync: false,
+  dueAlert: null,
 };
 
 export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
@@ -94,16 +100,35 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
     case 'hookah.finished':
       return { ...s, seq, state: withoutHookah(state, env.data.hookah_id) };
     case 'service.due': {
-      const { event, status } = env.data;
-      return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event.id, () => event, status)) };
+      const { event, status, hookah_id } = env.data;
+      const next = withHookah(state, hookah_id, (h) => withEvent(h, event.id, () => event, status));
+      if (next === state) {
+        return { ...s, seq };
+      }
+      const hookah = next.hookahs.find((h) => h.id === hookah_id);
+      const dueAlert: DueAlert = { eventId: event.id, hookahId: hookah_id, objectId: hookah?.object_id ?? env.data.object_id, kind: event.kind, title: event.title, seq };
+      return { ...s, seq, state: next, dueAlert };
     }
     case 'service.missed': {
       const { event_id, status } = env.data;
       return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, (e) => ({ ...e, state: 'missed' }), status)) };
     }
+    case 'service.claimed': {
+      const { event_id, claimed_by, claimed_by_name, claimed_at } = env.data;
+      return {
+        ...s,
+        seq,
+        state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, (e) => ({ ...e, claimed_by, claimed_by_name, claimed_at }), h.status)),
+      };
+    }
+    case 'service.confirmed': {
+      const { event_id, confirmed_by, confirmed_by_name, confirmed_at, confirmed_early, status } = env.data;
+      const done = (e: ServiceEvent): ServiceEvent => ({ ...e, state: 'confirmed', confirmed_by, confirmed_by_name, confirmed_at, confirmed_early });
+      return { ...s, seq, state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, done, status)) };
+    }
     default:
-      // service.claimed, service.confirmed and plan.updated get real handlers in slices 4 and 5 (tech.md
-      // §9 v6). Until then a fresh snapshot is the correct way to absorb them.
+      // plan.updated gets a real handler in slice 5 (tech.md §9 v7). Until then a fresh snapshot is the
+      // correct way to absorb it.
       return { ...s, seq, needsResync: true };
   }
 }
@@ -146,6 +171,19 @@ export function withHookahAnswer(s: HallStoreState, h: Hookah): HallStoreState {
   }
   const gone = h.state === 'finished' || h.hall_id !== state.hall.id;
   return { ...s, state: gone ? withoutHookah(state, h.id) : { ...state, hookahs: upsertHookah(state.hookahs, h) } };
+}
+
+/**
+ * Puts the answer of «Беру» or «Выполнено» on screen at once (tech.md §9 v7): the event replaces its
+ * namesake. Its own WS event follows and gives the same store.
+ */
+export function withEventAnswer(s: HallStoreState, e: ServiceEvent): HallStoreState {
+  const state = s.state;
+  if (state === null) {
+    return s;
+  }
+  const next = withHookah(state, e.hookah_id, (h) => withEvent(h, e.id, () => e, h.status));
+  return next === state ? s : { ...s, state: next };
 }
 
 /** What a layout request answered: saved objects, archived ids, a saved hall. */

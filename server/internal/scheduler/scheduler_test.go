@@ -171,6 +171,56 @@ func TestTickMarksMissedAndExpires(t *testing.T) {
 	httpxtest.RequireSameShape(t, fixtureData(t, realtime.TypeHookahExpired), expired[0].data)
 }
 
+func deliveriesByAttempt(t *testing.T, pool *pgxpool.Pool) map[int]int {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), `select attempt, count(*) from push_deliveries group by attempt`)
+	require.NoError(t, err)
+	defer rows.Close()
+	out := map[int]int{}
+	for rows.Next() {
+		var attempt, n int
+		require.NoError(t, rows.Scan(&attempt, &n))
+		out[attempt] = n
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+// tech.md §17 slice 4: an unconfirmed task pushes again every push_repeat_sec, push_max_attempts times
+// in all, then turns missed. The rounds publish nothing.
+func TestTickRepeatsAnUnconfirmedTaskThenMissesIt(t *testing.T) {
+	s, bus, pool, _ := setup(t)
+	tick := func(at time.Duration) scheduler.TickResult {
+		t.Helper()
+		got, err := s.Tick(t.Context(), seedNow.Add(at))
+		require.NoError(t, err)
+		return got
+	}
+	require.Equal(t, scheduler.TickResult{Due: 1, Queued: 3}, tick(0))
+	bus.take()
+	require.Equal(t, scheduler.TickResult{}, tick(119*time.Second))
+	require.Equal(t, scheduler.TickResult{Repeated: 1, Queued: 3}, tick(120*time.Second))
+	require.Equal(t, scheduler.TickResult{}, tick(120*time.Second), "the same tick twice queues one round")
+	require.Empty(t, bus.take(), "a push round changes nothing on screen")
+	require.Equal(t, scheduler.TickResult{Repeated: 1, Queued: 3}, tick(240*time.Second))
+	require.Equal(t, scheduler.TickResult{}, tick(4*time.Minute+59*time.Second), "three rounds in all")
+	require.Equal(t, 1, tick(5*time.Minute).Missed)
+	require.Equal(t, map[int]int{1: 3, 2: 3, 3: 3}, deliveriesByAttempt(t, pool))
+}
+
+// tech.md §17 slice 4: the master who confirmed gets no repeats; nobody does.
+func TestConfirmationStopsTheRepeats(t *testing.T) {
+	s, _, pool, _ := setup(t)
+	_, err := s.Tick(t.Context(), seedNow)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `update service_events set state = 'confirmed', confirmed_at = $1 where state = 'due'`, seedNow.Add(time.Minute))
+	require.NoError(t, err)
+	got, err := s.Tick(t.Context(), seedNow.Add(2*time.Minute))
+	require.NoError(t, err)
+	require.Zero(t, got.Repeated)
+	require.Equal(t, map[int]int{1: 3}, deliveriesByAttempt(t, pool))
+}
+
 // Slice 0 checklist: "Планировщик крутится и логирует пустой тик".
 func TestRunLogsEveryTickIncludingEmptyOnes(t *testing.T) {
 	pool := storetest.New(t)
@@ -187,7 +237,7 @@ func TestRunLogsEveryTickIncludingEmptyOnes(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	require.GreaterOrEqual(t, strings.Count(buf.String(), `msg="scheduler tick" due=0 missed=0 expired=0 queued_pushes=0`), 3)
+	require.GreaterOrEqual(t, strings.Count(buf.String(), `msg="scheduler tick" due=0 missed=0 expired=0 repeated=0 queued_pushes=0`), 3)
 }
 
 type lockedWriter struct {
