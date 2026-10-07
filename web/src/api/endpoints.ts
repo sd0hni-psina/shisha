@@ -18,6 +18,7 @@ import type {
   ObjectPatch,
   Plan,
   PlanStep,
+  PushState,
   PushSubscriptionInput,
   Role,
   ServiceEvent,
@@ -321,6 +322,17 @@ export function deleteSubscription(endpoint: string): Promise<void> {
   return request('/push/subscriptions', { method: 'DELETE', body: { endpoint } }, none);
 }
 
+/** Strict decoder of PushState (tech.md §11 v7): last_sent_at is null until a push went out, never missing. */
+export function decodePushState(u: unknown): PushState {
+  const o = obj(u, 'push_state');
+  return { subscribed: bool(o, 'subscribed', 'push_state'), last_sent_at: nullableStr(o, 'last_sent_at', 'push_state') };
+}
+
+/** Whether this session has a live subscription and when the push service last took a push for it. */
+export function getPushState(signal?: AbortSignal): Promise<PushState> {
+  return request('/push/subscriptions/current', { signal }, decodePushState);
+}
+
 /** Public VAPID key (tech.md §8 v3); empty when the server sends no real pushes in this environment. */
 export function getVapidKey(): Promise<{ public_key: string }> {
   return request('/push/vapid-key', {}, (u) => ({ public_key: str(obj(u, 'vapid'), 'public_key', 'vapid') }));
@@ -369,6 +381,18 @@ export function transferHookah(hookahId: string, body: TransferInput): Promise<H
 
 export function finishHookah(hookahId: string, body: FinishInput): Promise<Hookah> {
   return request(`/hookahs/${encodeURIComponent(hookahId)}/finish`, { method: 'POST', body }, (u) => decodeHookah(u));
+}
+
+// Tasks (tech.md §8 v7): every role, no body.
+
+/** «Беру»: the first taker stays; a taken or confirmed task answers as it stands. */
+export function claimEvent(eventId: string): Promise<ServiceEvent> {
+  return request(`/service-events/${encodeURIComponent(eventId)}/claim`, { method: 'POST' }, (u) => decodeServiceEvent(u));
+}
+
+/** «Выполнено»: a confirmed task answers as it stands, so a retry and the loser of a race get the same. */
+export function confirmEvent(eventId: string): Promise<ServiceEvent> {
+  return request(`/service-events/${encodeURIComponent(eventId)}/confirm`, { method: 'POST' }, (u) => decodeServiceEvent(u));
 }
 
 /** State of a hall by REST, for the transfer picker of another hall; the own hall comes over WS. */
