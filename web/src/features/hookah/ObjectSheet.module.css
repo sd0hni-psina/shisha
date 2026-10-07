@@ -26,6 +26,29 @@
   padding: var(--sp6) var(--sp7);
 }
 
+/* «Беру» and «Выполнено» share the width under the task, each a full thumb target. */
+.currentActions {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-items: stretch;
+  gap: var(--sp4);
+  padding: 0 var(--sp7) var(--sp6);
+}
+
+.taker {
+  display: flex;
+  justify-content: center;
+}
+
+.rowActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp3);
+}
+
 .currentText {
   display: flex;
   flex-direction: column;

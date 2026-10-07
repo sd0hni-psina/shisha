@@ -5,6 +5,7 @@ import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
 import { selectHall } from '../../store/selectors';
 import { Chip, HallMap, MiniMap, Screen, Spinner, Stat, TaskCard, zoomFactor, type MapViewport } from '../../ui';
+import { useTaskActions } from '../hookah/actions';
 import { ObjectSheet } from '../hookah/ObjectSheet';
 import { deadlineText, taskTitle } from './format';
 import { HallBar, HallTabs } from './HallBar';
@@ -70,6 +71,7 @@ type LayoutProps = {
 
 function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
   const [viewport, setViewport] = useState<MapViewport | null>(null);
+  const actions = useTaskActions();
   return (
     <div className={styles.body}>
       <h2 className={styles.label}>{t.attention}</h2>
@@ -77,16 +79,23 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
         <p className={styles.empty}>{t.noTasks}</p>
       ) : (
         <div className={styles.strip}>
-          {view.tasks.map((task) => (
-            <TaskCard
-              key={task.key}
-              objectLabel={view.names[task.objectId] ?? ''}
-              title={taskTitle(task)}
-              timeText={deadlineText(task.deadlineMs, view.now)}
-              tone={task.tone}
-              onClick={() => onOpen(task.objectId)}
-            />
-          ))}
+          {view.tasks.map((task) => {
+            const eventId = task.eventId;
+            // tech.md §12 v7: «Беру» on a task nobody took, the taker's name on one somebody did.
+            const claim = eventId !== null && task.claimedBy === null ? () => actions.claim(eventId) : undefined;
+            return (
+              <TaskCard
+                key={task.key}
+                objectLabel={view.names[task.objectId] ?? ''}
+                title={taskTitle(task)}
+                timeText={deadlineText(task.deadlineMs, view.now)}
+                tone={task.tone}
+                claimedBy={task.claimedBy ?? undefined}
+                onClaim={claim}
+                onClick={() => onOpen(task.objectId)}
+              />
+            );
+          })}
         </div>
       )}
       <div className={styles.map}>

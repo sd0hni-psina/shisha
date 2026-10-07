@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { finishHookah, transferHookah } from '../../api/endpoints';
 import type { FinishReason, HallObject, Hookah, ServiceEvent } from '../../api/types';
 import { clockTime, formatClock } from '../../domain/countdown';
-import { hallTasks, hookahStatus, lifeProgress } from '../../domain/tasks';
+import { confirmableEvents, hallTasks, hookahStatus, lifeProgress } from '../../domain/tasks';
 import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
@@ -11,7 +11,7 @@ import { selectHall, selectHookahs, selectObjects } from '../../store/selectors'
 import { Badge, Button, Card, Icon, Ring, Sheet, STATUS_ICON, statusTone, statusWord, TaskRow, useServerSecond, type Tone } from '../../ui';
 import { deadlineText, objectName, taskTitle } from '../hall/format';
 import { useNotice } from '../hall/notice';
-import { failureNotice, StartAttempt } from './actions';
+import { failureNotice, StartAttempt, useTaskActions } from './actions';
 import { TransferPicker, type TransferTarget } from './TransferPicker';
 import styles from './ObjectSheet.module.css';
 
@@ -25,8 +25,7 @@ type Props = { hallId: string; objectId: string; onClose: () => void };
 
 /**
  * The object sheet of tech.md §12 v6 over the hall map: start on a free table or bar seat; the ring,
- * facts, current task and timeline of a live hookah; transfer and finish. «Беру» and «Выполнено» come
- * with slice 4.
+ * facts, current task with «Беру» and «Выполнено» and the timeline of a live hookah; transfer and finish.
  */
 export function ObjectSheet({ hallId, objectId, onClose }: Props) {
   const hall = useHallStore(selectHall);
@@ -183,6 +182,31 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const left = Date.parse(hookah.expires_at) - now;
   const current = hallTasks([object], [hookah], now)[0];
   const events = [...hookah.events].sort((a, b) => a.seq - b.seq);
+  const actions = useTaskActions();
+  const confirmable = confirmableEvents(hookah);
+
+  const claimButton = (eventId: string, size: 'md' | 'sm') => (
+    <Button title={ru.ui.claim} onClick={() => actions.claim(eventId)} variant="sec" size={size} icon="hand" loading={actions.busy === `claim:${eventId}`} />
+  );
+  const confirmButton = (eventId: string, variant: 'pri' | 'ghost', size: 'md' | 'sm') => (
+    <Button title={t.confirm} onClick={() => actions.confirm(eventId)} variant={variant} size={size} icon="check" loading={actions.busy === `confirm:${eventId}`} />
+  );
+  const takerBadge = (name: string) => <Badge title={name} tone="accent" icon="hand" />;
+
+  // tech.md §12 v7: the timeline offers «Выполнено» where the server takes it and names the taker.
+  const rowRight = (e: ServiceEvent) => {
+    const open = e.state === 'due' || e.state === 'pending';
+    const name = open ? e.claimed_by_name : null;
+    if (name === null && !confirmable.has(e.id)) {
+      return undefined;
+    }
+    return (
+      <span className={styles.rowActions}>
+        {name !== null && takerBadge(name)}
+        {confirmable.has(e.id) && confirmButton(e.id, 'ghost', 'sm')}
+      </span>
+    );
+  };
 
   const eventLine = (e: ServiceEvent): { words: string; tone: Tone } => {
     switch (e.state) {
@@ -223,6 +247,12 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
               <span className={styles.mono}>{deadlineText(current.deadlineMs, now)}</span>
             </div>
           </div>
+          {current.eventId !== null && (
+            <div className={styles.currentActions}>
+              {current.claimedBy !== null ? <span className={styles.taker}>{takerBadge(current.claimedBy)}</span> : claimButton(current.eventId, 'md')}
+              {current.confirmable && confirmButton(current.eventId, 'pri', 'md')}
+            </div>
+          )}
         </Card>
       )}
       <section className={styles.stack}>
@@ -230,7 +260,7 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
         <Card>
           {events.map((e) => {
             const line = eventLine(e);
-            return <TaskRow key={e.id} objectLabel={e.title} title={line.words} timeText="" tone={line.tone} />;
+            return <TaskRow key={e.id} objectLabel={e.title} title={line.words} timeText="" tone={line.tone} right={rowRight(e)} />;
           })}
         </Card>
       </section>

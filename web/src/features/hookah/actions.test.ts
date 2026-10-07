@@ -4,7 +4,7 @@ import hookahFixture from '../../../../contracts/fixtures/hookah.json';
 import { setAccessToken } from '../../api/client';
 import { ApiError, NetworkError } from '../../api/errors';
 import { ru } from '../../i18n/ru';
-import { failureNotice, StartAttempt } from './actions';
+import { failureNotice, StartAttempt, taskFailureNotice } from './actions';
 
 describe('StartAttempt keeps its Idempotency-Key through network retries only', () => {
   const fetchMock = vi.fn<typeof fetch>();
@@ -57,5 +57,19 @@ describe('failureNotice', () => {
 
   it('names the code of a server answer and offers nothing to retry', () => {
     expect(failureNotice(new ApiError(409, 'partition_not_serviceable', 'x', null), vi.fn())).toEqual({ message: ru.errors.partition_not_serviceable, tone: 'red' });
+  });
+});
+
+describe('taskFailureNotice', () => {
+  it('says the task is closed when «Беру» comes too late', () => {
+    const late = new ApiError(409, 'event_not_actionable', 'x', null);
+    expect(taskFailureNotice('claim', late, vi.fn())).toEqual({ message: ru.hookah.claimGone, tone: 'red' });
+    expect(taskFailureNotice('confirm', late, vi.fn())).toEqual({ message: ru.errors.event_not_actionable, tone: 'red' });
+  });
+
+  it('offers a retry of either button when the server was not reached', () => {
+    const retry = vi.fn();
+    taskFailureNotice('confirm', new NetworkError('x'), retry).onAction?.();
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });
