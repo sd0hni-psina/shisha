@@ -35,6 +35,21 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	})
 	mux.Handle("POST /api/v1/push/subscriptions", h.guard(http.HandlerFunc(h.subscribe)))
 	mux.Handle("DELETE /api/v1/push/subscriptions", h.guard(http.HandlerFunc(h.unsubscribe)))
+	mux.Handle("GET /api/v1/push/subscriptions/current", h.guard(http.HandlerFunc(h.current)))
+}
+
+func (h *Handler) current(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFrom(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, fmt.Errorf("push state: no claims: %w", domain.ErrUnauthorized))
+		return
+	}
+	st, err := h.svc.State(r.Context(), claims.SessionID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.JSON(w, r, http.StatusOK, st)
 }
 
 func (h *Handler) subscribe(w http.ResponseWriter, r *http.Request) {
