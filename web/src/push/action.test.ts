@@ -12,7 +12,7 @@ function deps(answers: (Response | Error)[]): ActionDeps & { calls: [string, Req
     calls,
     locked,
     fetch: vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       calls.push([url, init]);
       if (inLock) {
         locked.push(url);

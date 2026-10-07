@@ -66,7 +66,9 @@ export async function closeNotifications(
   }
 }
 
+type VisibilitySource = { visibilityState?: string };
+
 /** True while the page is on screen: only then a banner and a sound make sense. */
-export function isPageVisible(doc: Pick<Document, 'visibilityState'> | undefined = typeof document === 'undefined' ? undefined : document): boolean {
+export function isPageVisible(doc: VisibilitySource | undefined = (globalThis as { document?: VisibilitySource }).document): boolean {
   return doc?.visibilityState === 'visible';
 }
