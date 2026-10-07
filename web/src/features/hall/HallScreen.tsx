@@ -6,6 +6,7 @@ import { useHallStore } from '../../store/hall';
 import { selectHall } from '../../store/selectors';
 import { Chip, HallMap, MiniMap, Screen, Spinner, Stat, TaskCard, zoomFactor, type MapViewport } from '../../ui';
 import { useTaskActions } from '../hookah/actions';
+import { useOffline } from '../offline/offline';
 import { ObjectSheet } from '../hookah/ObjectSheet';
 import { deadlineText, taskTitle } from './format';
 import { HallBar, HallTabs } from './HallBar';
@@ -72,6 +73,7 @@ type LayoutProps = {
 function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
   const [viewport, setViewport] = useState<MapViewport | null>(null);
   const actions = useTaskActions();
+  const offline = useOffline();
   return (
     <div className={styles.body}>
       <h2 className={styles.label}>{t.attention}</h2>
@@ -92,6 +94,7 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
                 tone={task.tone}
                 claimedBy={task.claimedBy ?? undefined}
                 onClaim={claim}
+                claimDisabled={offline || (eventId !== null && actions.busy === `claim:${eventId}`)}
                 onClick={() => onOpen(task.objectId)}
               />
             );

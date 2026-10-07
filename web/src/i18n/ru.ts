@@ -300,6 +300,12 @@ export const ru = {
     // The in-app banner of a new task while the app is open (tech.md §10 v7).
     alert: (object: string, task: string) => `${object} · ${task}`,
     alertOpen: 'Открыть',
+    // The halls sheet behind the hall name (tech.md §12 v8).
+    picker: {
+      title: 'Залы',
+      current: 'Открыт',
+      size: (w: number, h: number) => `${w}×${h}`,
+    },
   },
   // /hall/:hallId/tasks (tech.md §12 v6).
   tasks: {

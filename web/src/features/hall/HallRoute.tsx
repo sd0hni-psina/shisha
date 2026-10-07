@@ -7,6 +7,7 @@ import { useMeStore } from '../../store/me';
 import { storeSelectedHall } from '../../store/prefs';
 import { selectHall, selectLastError } from '../../store/selectors';
 import { EmptyState, Screen, Toast } from '../../ui';
+import { OfflineContext, useHallOffline } from '../offline/offline';
 import { useHallAlerts } from './alerts';
 import { useNotice } from './notice';
 import styles from './HallScreen.module.css';
@@ -60,6 +61,8 @@ export default function HallRoute() {
   const hall = useHallStore(selectHall);
   const lastError = useHallStore(selectLastError);
   const meStatus = useMeStore((s) => s.status);
+  // Computed once here, so the map, the lists and the sheet agree on when the link went down.
+  const offline = useHallOffline();
   const loadMe = useMeStore((s) => s.load);
 
   useEffect(() => {
@@ -85,10 +88,10 @@ export default function HallRoute() {
     );
   }
   return (
-    <>
+    <OfflineContext.Provider value={offline}>
       <Outlet />
       <NoticeHost />
       <HallAlerts hallId={hallId} />
-    </>
+    </OfflineContext.Provider>
   );
 }
