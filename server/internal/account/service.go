@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"shisha/server/internal/auth"
 	"shisha/server/internal/domain"
+	"shisha/server/internal/ratelimit"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/store"
 	"shisha/server/internal/venue"
@@ -30,6 +32,8 @@ type Config struct {
 	Issuer     *auth.Issuer
 	RefreshTTL time.Duration
 	Clock      func() time.Time
+	// Limits come from NewLimits; the process keeps one set.
+	Limits *Limits
 }
 
 // Service holds the account scenarios of tech.md §8 v4: register, login, refresh and logout.
@@ -38,6 +42,24 @@ type Service struct {
 }
 
 func NewService(cfg Config) *Service { return &Service{cfg: cfg} }
+
+// Limits are the in-memory counters of tech.md §8 v10 for the owner's login and registration.
+type Limits struct {
+	loginAddr    *ratelimit.Limiter
+	loginEmail   *ratelimit.Limiter
+	registerAddr *ratelimit.Limiter
+}
+
+// NewLimits always counts failed logins per email, and counts logins and registrations per client
+// address unless addrLimits is off.
+func NewLimits(addrLimits bool) *Limits {
+	l := &Limits{loginEmail: ratelimit.New(domain.LoginEmailWindows)}
+	if addrLimits {
+		l.loginAddr = ratelimit.New(domain.LoginAddrWindows)
+		l.registerAddr = ratelimit.New(domain.RegisterAddrWindows)
+	}
+	return l
+}
 
 // RegisterInput is the body of POST /auth/register.
 type RegisterInput struct {
@@ -54,8 +76,9 @@ type LoginInput struct {
 }
 
 // Register creates the account, its venue with the default plan, the owner and a session in one
-// transaction, so a failure leaves no half-made venue behind.
-func (s *Service) Register(ctx context.Context, in RegisterInput, userAgent string) (domain.AccountSession, string, error) {
+// transaction, so a failure leaves no half-made venue behind. Every attempt with a valid body counts
+// against the client address, a taken email too: each one costs a hash.
+func (s *Service) Register(ctx context.Context, in RegisterInput, userAgent string, addr netip.Addr) (domain.AccountSession, string, error) {
 	f := domain.Fields{}
 	email := f.Email("email", in.Email)
 	password := f.Password("password", in.Password)
@@ -63,6 +86,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, userAgent stri
 	venueName := f.VenueName("venue_name", in.VenueName)
 	if err := f.Err(); err != nil {
 		return domain.AccountSession{}, "", fmt.Errorf("register: %w", err)
+	}
+	if retry, limited := s.cfg.Limits.registerAddr.Take(domain.AddrKey(addr), s.cfg.Clock()); limited {
+		return domain.AccountSession{}, "", fmt.Errorf("register: address limit: %w", &domain.RateLimitError{RetryAfterSec: retry})
 	}
 	// Hashing takes tens of milliseconds; it runs before the transaction holds a connection.
 	hash, err := s.cfg.Hasher.Hash(ctx, password)
@@ -110,8 +136,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, userAgent stri
 var errBadCredentials = fmt.Errorf("wrong email or password: %w", domain.ErrUnauthorized)
 
 // Login checks the password and opens a new session. An unknown email and a wrong password answer
-// alike and take alike: the unknown one still runs a full hash.
-func (s *Service) Login(ctx context.Context, in LoginInput, userAgent string) (domain.AccountSession, string, error) {
+// alike and take alike: the unknown one still runs a full hash. Every attempt with a valid body counts
+// against the client address, a wrong pair also against the email (tech.md §8 v10).
+func (s *Service) Login(ctx context.Context, in LoginInput, userAgent string, addr netip.Addr) (domain.AccountSession, string, error) {
 	email := strings.TrimSpace(in.Email)
 	f := domain.Fields{}
 	if email == "" {
@@ -124,22 +151,21 @@ func (s *Service) Login(ctx context.Context, in LoginInput, userAgent string) (d
 		return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
 	}
 
-	acc, err := s.cfg.Accounts.GetByEmail(ctx, s.cfg.Pool, email)
-	if errors.Is(err, domain.ErrNotFound) {
-		if _, err := s.cfg.Hasher.Verify(ctx, "", in.Password); err != nil {
-			return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
-		}
-		return domain.AccountSession{}, "", fmt.Errorf("login: %w", errBadCredentials)
+	now := s.cfg.Clock()
+	if retry, limited := s.cfg.Limits.loginAddr.Take(domain.AddrKey(addr), now); limited {
+		return domain.AccountSession{}, "", fmt.Errorf("login: address limit: %w", &domain.RateLimitError{RetryAfterSec: retry})
+	}
+	// An unknown email has a key of its own too, so the limit does not reveal which accounts exist.
+	emailKey := strings.ToLower(email)
+	if retry, limited := s.cfg.Limits.loginEmail.Take(emailKey, now); limited {
+		return domain.AccountSession{}, "", fmt.Errorf("login: email limit: %w", &domain.RateLimitError{RetryAfterSec: retry})
+	}
+	acc, err := s.checkPassword(ctx, email, in.Password)
+	if !errors.Is(err, errBadCredentials) {
+		s.cfg.Limits.loginEmail.Forgive(emailKey, now)
 	}
 	if err != nil {
 		return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
-	}
-	match, err := s.cfg.Hasher.Verify(ctx, acc.PasswordHash, in.Password)
-	if err != nil {
-		return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
-	}
-	if !match {
-		return domain.AccountSession{}, "", fmt.Errorf("login: %w", errBadCredentials)
 	}
 
 	owner, err := s.cfg.StaffRepo.GetByAccount(ctx, s.cfg.Pool, acc.ID)
@@ -165,6 +191,29 @@ func (s *Service) Login(ctx context.Context, in LoginInput, userAgent string) (d
 		return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
 	}
 	return domain.AccountSession{AccessToken: tokens.Access, Venue: v}, tokens.Refresh, nil
+}
+
+// checkPassword finds the account of email and verifies password against it. An unknown email and a
+// wrong password both give errBadCredentials after one full hash.
+func (s *Service) checkPassword(ctx context.Context, email, password string) (Account, error) {
+	acc, err := s.cfg.Accounts.GetByEmail(ctx, s.cfg.Pool, email)
+	if errors.Is(err, domain.ErrNotFound) {
+		if _, err := s.cfg.Hasher.Verify(ctx, "", password); err != nil {
+			return Account{}, err
+		}
+		return Account{}, errBadCredentials
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	match, err := s.cfg.Hasher.Verify(ctx, acc.PasswordHash, password)
+	if err != nil {
+		return Account{}, err
+	}
+	if !match {
+		return Account{}, errBadCredentials
+	}
+	return acc, nil
 }
 
 // Refresh trades a refresh cookie for a new access token and a new cookie. The rotation is

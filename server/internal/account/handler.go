@@ -33,7 +33,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	session, refresh, err := h.svc.Register(r.Context(), in, r.UserAgent())
+	session, refresh, err := h.svc.Register(r.Context(), in, r.UserAgent(), httpx.ClientAddr(r))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -48,7 +48,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	session, refresh, err := h.svc.Login(r.Context(), in, r.UserAgent())
+	session, refresh, err := h.svc.Login(r.Context(), in, r.UserAgent(), httpx.ClientAddr(r))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
