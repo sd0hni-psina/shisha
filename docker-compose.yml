@@ -31,6 +31,8 @@ services:
     environment:
       # .env points at localhost for `make api` on the host; inside the compose network the database is `postgres`.
       DATABASE_URL: postgres://hookah:${POSTGRES_PASSWORD:-hookah}@postgres:5432/hookah?sslmode=disable
+      # Only Caddy's X-Forwarded-For names the client for the rate limits; the name survives a new container address.
+      TRUSTED_PROXY: caddy
     depends_on:
       postgres:
         condition: service_healthy

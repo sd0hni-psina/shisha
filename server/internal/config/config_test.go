@@ -51,6 +51,20 @@ func TestLoadDefaultsForDevelopment(t *testing.T) {
 	require.Equal(t, slog.LevelDebug, cfg.LogLevel)
 	require.Contains(t, cfg.DatabaseURL, "localhost:5432/hookah")
 	require.False(t, cfg.IsProd())
+	require.True(t, cfg.AddrLimits)
+	require.Empty(t, cfg.TrustedProxy, "nobody's X-Forwarded-For is trusted by default")
+}
+
+// tech.md §14 v10: the address limits are on unless switched off outside production.
+func TestAddrLimitsAndTrustedProxy(t *testing.T) {
+	cfg, err := config.Load(env(validProd()))
+	require.NoError(t, err)
+	require.True(t, cfg.AddrLimits, "production keeps them on by default")
+
+	cfg, err = config.Load(env(map[string]string{"APP_ENV": "test", "ADDR_LIMITS": "off", "TRUSTED_PROXY": " caddy "}))
+	require.NoError(t, err)
+	require.False(t, cfg.AddrLimits)
+	require.Equal(t, "caddy", cfg.TrustedProxy)
 }
 
 func TestLoad(t *testing.T) {
@@ -112,6 +126,16 @@ func TestLoad(t *testing.T) {
 			name:    "a zero tick fails",
 			env:     map[string]string{"SCHEDULER_TICK": "0s"},
 			wantErr: []string{"SCHEDULER_TICK must be a positive duration"},
+		},
+		{
+			name:    "production with the address limits off fails",
+			env:     with(validProd(), "ADDR_LIMITS", "off"),
+			wantErr: []string{"ADDR_LIMITS=off is not allowed when APP_ENV=prod"},
+		},
+		{
+			name:    "an unknown address limits switch fails",
+			env:     map[string]string{"ADDR_LIMITS": "false"},
+			wantErr: []string{"ADDR_LIMITS must be on or off"},
 		},
 		{
 			name:    "an unknown log level fails",
