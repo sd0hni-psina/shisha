@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +16,7 @@ import (
 	"shisha/server/internal/auth"
 	"shisha/server/internal/domain"
 	"shisha/server/internal/layout"
+	"shisha/server/internal/ratelimit"
 	"shisha/server/internal/store"
 	"shisha/server/internal/venue"
 )
@@ -27,6 +30,7 @@ type Service struct {
 	issuer *auth.Issuer
 	kick   Disconnector
 	clock  func() time.Time
+	limits *JoinLimits
 }
 
 // Disconnector cuts off the open sockets of a member; realtime.Hub implements it, tests record the call.
@@ -34,8 +38,37 @@ type Disconnector interface {
 	DisconnectStaff(venueID, staffID string)
 }
 
-func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, issuer *auth.Issuer, kick Disconnector, clock func() time.Time) *Service {
-	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, issuer: issuer, kick: kick, clock: clock}
+func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, issuer *auth.Issuer, kick Disconnector, clock func() time.Time, limits *JoinLimits) *Service {
+	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, issuer: issuer, kick: kick, clock: clock, limits: limits}
+}
+
+// JoinLimits are the in-memory join counters of tech.md §7 v10, shared by every POST /join of the process.
+type JoinLimits struct {
+	addr     *ratelimit.Limiter
+	failures *ratelimit.Ceiling
+	logger   *slog.Logger
+}
+
+// NewJoinLimits counts failed joins per client address unless addrLimits is off, and warns in logger
+// when the whole server reaches the failure ceiling.
+func NewJoinLimits(addrLimits bool, logger *slog.Logger) *JoinLimits {
+	l := &JoinLimits{failures: ratelimit.NewCeiling(domain.JoinFailureCeiling, domain.JoinFailureCeilingSpan), logger: logger}
+	if addrLimits {
+		l.addr = ratelimit.New(domain.JoinAddrWindows)
+	}
+	return l
+}
+
+// settle keeps the address attempt that Take recorded only for a wrong code and counts it toward the
+// ceiling; any other outcome is not a guess at the code.
+func (l *JoinLimits) settle(addrKey string, at time.Time, failed bool) {
+	if !failed {
+		l.addr.Forgive(addrKey, at)
+		return
+	}
+	if count, reached := l.failures.Hit(at); reached {
+		l.logger.Warn("join failures over ceiling", "failures", count, "window_sec", int(domain.JoinFailureCeilingSpan/time.Second))
+	}
 }
 
 // Me is GET /me: the staff member, the venue and its halls, read in one transaction so the three
@@ -131,10 +164,10 @@ type JoinInput struct {
 	DeviceID    string `json:"device_id"`
 }
 
-// Join is POST /join (tech.md §7 and §8 v4): rate limit per device, venue by code, master by name,
-// session per device. A refused attempt is still recorded, so the error is returned after the
-// transaction that stores it commits.
-func (s *Service) Join(ctx context.Context, in JoinInput, userAgent string) (domain.JoinSession, string, error) {
+// Join is POST /join (tech.md §7 and §8 v4, v10): rate limit per client address, then per device, venue
+// by code, master by name, session per device. A refused attempt is still recorded, so the error is
+// returned after the transaction that stores it commits.
+func (s *Service) Join(ctx context.Context, in JoinInput, userAgent string, addr netip.Addr) (domain.JoinSession, string, error) {
 	f := domain.Fields{}
 	code := f.JoinCode("code", in.Code)
 	name := f.DisplayName("display_name", in.DisplayName)
@@ -144,6 +177,10 @@ func (s *Service) Join(ctx context.Context, in JoinInput, userAgent string) (dom
 	}
 
 	now := s.clock()
+	addrKey := domain.AddrKey(addr)
+	if retry, limited := s.limits.addr.Take(addrKey, now); limited {
+		return domain.JoinSession{}, "", fmt.Errorf("join: address limit: %w", &domain.RateLimitError{RetryAfterSec: retry})
+	}
 	var out domain.JoinSession
 	var refresh string
 	var refused error
@@ -195,6 +232,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, userAgent string) (dom
 		refresh = tokens.Refresh
 		return nil
 	})
+	s.limits.settle(addrKey, now, err == nil && errors.Is(refused, domain.ErrInvalidJoinCode))
 	if err != nil {
 		return domain.JoinSession{}, "", fmt.Errorf("join: %w", err)
 	}

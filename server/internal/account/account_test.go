@@ -37,6 +37,7 @@ func authAPI(t *testing.T) (*apitest.Env, http.Handler) {
 		Issuer:     env.Issuer,
 		RefreshTTL: apitest.RefreshTTL,
 		Clock:      env.Clock.Now,
+		Limits:     account.NewLimits(true),
 	})
 	return env, env.Router(account.NewHandler(svc, env.Cookies), staff.NewHandler(env.Staff, env.Guard, env.Cookies))
 }

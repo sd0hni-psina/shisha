@@ -67,6 +67,8 @@ type Env struct {
 	Hub     *realtime.Hub
 	Guard   func(http.Handler) http.Handler
 	Cookies auth.RefreshCookies
+	// Proxy is the trusted proxy of Router; nil trusts nobody, like an empty TRUSTED_PROXY.
+	Proxy *httpx.ProxyTrust
 }
 
 // New seeds a fresh database for this test.
@@ -78,7 +80,8 @@ func New(t *testing.T) *Env {
 	clock := &Clock{now: Start}
 	issuer := auth.NewIssuer(Secret, AccessTTL)
 	hub := realtime.NewHub(clock.Now, slog.New(slog.DiscardHandler))
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, hub, clock.Now)
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, hub, clock.Now,
+		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	return &Env{
 		Pool:   pool,
 		Seed:   res,
@@ -102,6 +105,7 @@ func (e *Env) Router(registrars ...httpx.Registrar) http.Handler {
 		Pinger:     e.Pool,
 		Registrars: registrars,
 		Now:        e.Clock.Now,
+		Proxy:      e.Proxy,
 	})
 }
 
@@ -130,6 +134,10 @@ type Request struct {
 	Token   string
 	Cookie  string
 	Agent   string
+	// RemoteAddr is the connection address, ip:port; empty keeps httptest's 192.0.2.1:1234.
+	RemoteAddr string
+	// ForwardedFor are X-Forwarded-For lines, as a proxy or a forger sends them.
+	ForwardedFor []string
 }
 
 // Do runs the request through h.
@@ -155,6 +163,12 @@ func Do(t *testing.T, h http.Handler, r Request) *httptest.ResponseRecorder {
 	}
 	if r.Agent != "" {
 		req.Header.Set("User-Agent", r.Agent)
+	}
+	if r.RemoteAddr != "" {
+		req.RemoteAddr = r.RemoteAddr
+	}
+	for _, f := range r.ForwardedFor {
+		req.Header.Add("X-Forwarded-For", f)
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
