@@ -65,7 +65,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, userAgent stri
 		return domain.AccountSession{}, "", fmt.Errorf("register: %w", err)
 	}
 	// Hashing takes tens of milliseconds; it runs before the transaction holds a connection.
-	hash, err := s.cfg.Hasher.Hash(password)
+	hash, err := s.cfg.Hasher.Hash(ctx, password)
 	if err != nil {
 		return domain.AccountSession{}, "", fmt.Errorf("register: %w", err)
 	}
@@ -126,13 +126,19 @@ func (s *Service) Login(ctx context.Context, in LoginInput, userAgent string) (d
 
 	acc, err := s.cfg.Accounts.GetByEmail(ctx, s.cfg.Pool, email)
 	if errors.Is(err, domain.ErrNotFound) {
-		s.cfg.Hasher.Verify("", in.Password)
+		if _, err := s.cfg.Hasher.Verify(ctx, "", in.Password); err != nil {
+			return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
+		}
 		return domain.AccountSession{}, "", fmt.Errorf("login: %w", errBadCredentials)
 	}
 	if err != nil {
 		return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
 	}
-	if !s.cfg.Hasher.Verify(acc.PasswordHash, in.Password) {
+	match, err := s.cfg.Hasher.Verify(ctx, acc.PasswordHash, in.Password)
+	if err != nil {
+		return domain.AccountSession{}, "", fmt.Errorf("login: %w", err)
+	}
+	if !match {
 		return domain.AccountSession{}, "", fmt.Errorf("login: %w", errBadCredentials)
 	}
 
