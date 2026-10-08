@@ -1,9 +1,9 @@
-# PR gate of tech.md §14: nothing reaches main unless every check here is green.
+# PR gate of tech.md §14: nothing reaches main or release/v1 unless every check here is green.
 name: pr
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/v1]
   push:
     branches: ['slice/**']
 
