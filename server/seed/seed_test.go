@@ -61,13 +61,17 @@ func TestSeedFillsTheMockupVenue(t *testing.T) {
 // tech.md §14 v4: the stored hash stays the hash of the documented password, at the production count.
 func TestSeedOwnerPasswordHashMatchesThePassword(t *testing.T) {
 	h := auth.NewPasswordHasher(auth.DefaultPasswordIterations)
-	require.True(t, h.Verify(seed.OwnerPasswordHash, seed.OwnerPassword))
-	require.False(t, h.Verify(seed.OwnerPasswordHash, seed.OwnerPassword+"!"))
+	ok, err := h.Verify(t.Context(), seed.OwnerPasswordHash, seed.OwnerPassword)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = h.Verify(t.Context(), seed.OwnerPasswordHash, seed.OwnerPassword+"!")
+	require.NoError(t, err)
+	require.False(t, ok)
 	require.True(t, strings.HasPrefix(seed.OwnerPasswordHash, fmt.Sprintf("pbkdf2-sha256$%d$", auth.DefaultPasswordIterations)))
 
 	ctx := t.Context()
 	pool := storetest.New(t)
-	_, err := seed.Run(ctx, pool, seed.Options{Now: now})
+	_, err = seed.Run(ctx, pool, seed.Options{Now: now})
 	require.NoError(t, err)
 	var stored string
 	require.NoError(t, pool.QueryRow(ctx, `select password_hash from accounts where email = $1`, seed.OwnerEmail).Scan(&stored))

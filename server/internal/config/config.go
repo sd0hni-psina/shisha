@@ -44,6 +44,10 @@ type Config struct {
 	VAPIDPrivateKey string
 	VAPIDSubject    string
 	LogLevel        slog.Level
+	// TrustedProxy is the IP or host name whose X-Forwarded-For names the client (tech.md §8 v10).
+	TrustedProxy string
+	// AddrLimits switches the limits per client address (tech.md §7 v10); only Playwright turns them off.
+	AddrLimits bool
 }
 
 // IsProd reports whether the strict production rules apply.
@@ -70,6 +74,7 @@ var devDefaults = map[string]string{ //nolint:gosec // local development credent
 	"PUSH_PROVIDER":  PushFake,
 	"VAPID_SUBJECT":  "mailto:admin@example.kz",
 	"LOG_LEVEL":      "debug",
+	"ADDR_LIMITS":    "on",
 }
 
 // requiredInProd get no defaults in production: a silent localhost default there is worse than a crash.
@@ -119,6 +124,19 @@ func Load(getenv func(string) string) (Config, error) {
 		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY"),
 		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY"),
 		VAPIDSubject:    get("VAPID_SUBJECT"),
+		TrustedProxy:    get("TRUSTED_PROXY"),
+	}
+
+	switch raw := get("ADDR_LIMITS"); raw {
+	case "on":
+		cfg.AddrLimits = true
+	case "off":
+		// Without them a script guesses a join code in minutes (tech.md §7 v10).
+		if prod {
+			errs = append(errs, errors.New("ADDR_LIMITS=off is not allowed when APP_ENV=prod"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("ADDR_LIMITS must be on or off, got %q", raw))
 	}
 
 	if prod {

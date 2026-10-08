@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"sync"
@@ -74,7 +75,8 @@ func runServe(ctx context.Context, a app, args []string) error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		a.logger.Info("http server listening", "addr", a.cfg.HTTPAddr, "env", a.cfg.AppEnv)
+		a.logger.Info("http server listening", "addr", a.cfg.HTTPAddr, "env", a.cfg.AppEnv,
+			"trusted_proxy", a.cfg.TrustedProxy, "addr_limits", a.cfg.AddrLimits)
 		serveErr <- srv.ListenAndServe()
 	}()
 
@@ -111,7 +113,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	pushRepo := push.NewRepository()
 
 	hub := realtime.NewHub(time.Now, a.logger)
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, hub, time.Now)
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, hub, time.Now, staff.NewJoinLimits(a.cfg.AddrLimits, a.logger))
 	venueSvc := venue.NewService(venue.Config{Pool: pool, Venues: venueRepo, Halls: layoutRepo, Bus: hub, Clock: time.Now})
 	accountSvc := account.NewService(account.Config{
 		Pool:       pool,
@@ -124,6 +126,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Issuer:     issuer,
 		RefreshTTL: a.cfg.RefreshTTL,
 		Clock:      time.Now,
+		Limits:     account.NewLimits(a.cfg.AddrLimits),
 	})
 	guard := auth.Guard(issuer, time.Now, staffSvc)
 	layoutSvc := layout.NewService(pool, layoutRepo, hub, time.Now)
@@ -170,6 +173,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Logger:     a.logger,
 		Pinger:     pool,
 		Registrars: registrars,
+		Proxy:      httpx.NewProxyTrust(a.cfg.TrustedProxy, net.DefaultResolver.LookupNetIP, time.Now),
 	}), runners
 }
 
