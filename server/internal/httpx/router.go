@@ -26,12 +26,14 @@ type RouterConfig struct {
 	Registrars []Registrar
 	// Now defaults to time.Now; tests pin it.
 	Now func() time.Time
+	// Proxy is the reverse proxy whose X-Forwarded-For ClientAddr believes; nil trusts nobody.
+	Proxy *ProxyTrust
 }
 
 const healthTimeout = 2 * time.Second
 
 // NewRouter assembles the mux with /healthz, every feature route and the catch-all 404,
-// wrapped in RequestID → Logger → Recover.
+// wrapped in RequestID → Logger → Recover → WithProxyTrust.
 func NewRouter(cfg RouterConfig) http.Handler {
 	now := cfg.Now
 	if now == nil {
@@ -47,7 +49,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, fmt.Errorf("route %s %s: %w", r.Method, r.URL.Path, domain.ErrNotFound))
 	})
-	return RequestID(Logger(cfg.Logger, now)(Recover(mux)))
+	return RequestID(Logger(cfg.Logger, now)(Recover(WithProxyTrust(cfg.Proxy)(mux))))
 }
 
 type healthBody struct {
