@@ -41,6 +41,9 @@ export default defineConfig({
               COOKIE_DOMAIN: 'localhost',
               PUSH_PROVIDER: 'fake',
               LOG_LEVEL: 'warn',
+              // Every spec reaches the API from one address through vite preview, and most log the owner
+              // in; the Go API tests cover the address limits (tech.md §14 v10).
+              ADDR_LIMITS: 'off',
             },
           },
         ]

@@ -3,6 +3,7 @@ package staff_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,7 +72,8 @@ func setupManage(t *testing.T) *manageFixture {
 	t.Helper()
 	env := apitest.New(t)
 	kicks := &kickLog{pool: env.Pool, t: t}
-	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), env.Issuer, kicks, env.Clock.Now)
+	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), env.Issuer, kicks, env.Clock.Now,
+		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	_, err := env.Pool.Exec(t.Context(), `update staff set role = 'admin' where id = $1`, env.Seed.Staff[aigerim])
 	require.NoError(t, err)
 	f := &manageFixture{env: env, h: env.Router(staff.NewHandler(svc, env.Guard, env.Cookies)), kicks: kicks, tokens: map[string]string{}}

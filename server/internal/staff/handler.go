@@ -110,7 +110,7 @@ func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	session, refresh, err := h.svc.Join(r.Context(), in, r.UserAgent())
+	session, refresh, err := h.svc.Join(r.Context(), in, r.UserAgent(), httpx.ClientAddr(r))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
