@@ -24,7 +24,7 @@ export RCLONE_CONFIG="$DEPLOY_PATH/.rclone.conf"
 test -f .age-identity || { echo "restore-db: missing $DEPLOY_PATH/.age-identity"; exit 1; }
 
 latest_under() {
-  rclone lsf --files-only "${RCLONE_REMOTE}:${RCLONE_BUCKET}/${BACKUP_PREFIX}/$1/" 2>/dev/null | sort | tail -n1
+  rclone lsf --files-only "${RCLONE_REMOTE}:${RCLONE_BUCKET}/${BACKUP_PREFIX}/$1/" | sort | tail -n1
 }
 HOURLY="$(latest_under hourly)"
 DAILY="$(latest_under daily)"
