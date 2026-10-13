@@ -123,6 +123,15 @@ func (h *Hub) Seq(hallID string) int64 {
 	return 0
 }
 
+// RoomCount is the number of rooms the hub currently holds, real halls and anything a failed
+// subscribe left behind. Tests use it to prove a flood of invalid hall_id values does not grow
+// without bound (tech.md §9 v11, T4 of docs/audit-v1.md).
+func (h *Hub) RoomCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.rooms)
+}
+
 // Subscribe moves c into the hall room and sends it state.snapshot followed by every broadcast
 // published while the snapshot was being built. The snapshot carries the seq it was taken at;
 // whatever comes after it has a larger seq (tech.md §9 v3).
@@ -139,6 +148,7 @@ func (h *Hub) Subscribe(ctx context.Context, c *Client, hallID string, snap Snap
 	if err != nil {
 		h.mu.Lock()
 		h.leaveLocked(c)
+		h.deleteIfEmptyLocked(hallID)
 		h.mu.Unlock()
 		c.abortSnapshot()
 		return fmt.Errorf("subscribe %s: %w", hallID, err)
@@ -183,6 +193,17 @@ func (h *Hub) Leave(c *Client) {
 func (h *Hub) leaveLocked(c *Client) {
 	for _, r := range h.rooms {
 		delete(r.members, c)
+	}
+}
+
+// deleteIfEmptyLocked drops a room nobody is in. Subscribe calls it only after a failed snapshot:
+// a room for a hall_id that never belonged to the venue should not outlive the connection that
+// guessed it, or a flood of garbage hall_id values would grow the room map without bound (tech.md
+// §9 v11, T4 of docs/audit-v1.md). A room of a real hall keeps its seq for the rest of the process
+// even with zero members, so this is never called on the success path.
+func (h *Hub) deleteIfEmptyLocked(hallID string) {
+	if r, ok := h.rooms[hallID]; ok && len(r.members) == 0 {
+		delete(h.rooms, hallID)
 	}
 }
 

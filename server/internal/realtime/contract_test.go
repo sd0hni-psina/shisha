@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -209,23 +208,15 @@ func TestServerMessagesHaveTheFixtureShape(t *testing.T) {
 
 func TestSlowReaderIsClosedWith1011(t *testing.T) {
 	s := startServer(t, time.Minute)
-	flooder := s.dial(t, "s1")
 	slow := s.dial(t, "s2")
-	for _, c := range []*websocket.Conn{flooder, slow} {
-		send(t, c, realtime.TypeSubscribe, realtime.SubscribeData{HallID: hallA})
-		read(t, c)
-	}
-	go func() {
-		// Read the flooder's own copies so only the slow socket backs up.
-		for {
-			if _, _, err := flooder.Read(context.Background()); err != nil {
-				return
-			}
-		}
-	}()
-	payload := map[string]any{"payload": strings.Repeat("x", realtime.MaxEchoPayload-16)}
+	send(t, slow, realtime.TypeSubscribe, realtime.SubscribeData{HallID: hallA})
+	read(t, slow)
+
+	// Straight through the hub: the point is a reader falling behind the room's broadcasts, not how
+	// many inbound messages produced them, and a client flood is its own, separately tested limit
+	// (tech.md §9 v11, T4 of docs/audit-v1.md).
 	for i := 0; i < 1500; i++ {
-		send(t, flooder, realtime.TypeEcho, payload)
+		s.hub.Publish(venue, hallA, realtime.TypeEcho, map[string]int{"n": i})
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

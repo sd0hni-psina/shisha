@@ -153,6 +153,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 			Logger:         a.logger,
 			AllowedOrigins: originHosts(a.cfg.PublicOrigin),
 			AnyOrigin:      !a.cfg.IsProd(),
+			EchoDisabled:   a.cfg.IsProd(),
 		}),
 	}
 

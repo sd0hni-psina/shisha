@@ -3,6 +3,7 @@ package realtime_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -152,8 +153,28 @@ func TestFailedSnapshotLeavesTheRoom(t *testing.T) {
 	err := h.Subscribe(t.Context(), c, hallA, &fakeSnap{err: domain.ErrNotFound})
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	require.Empty(t, c.HallID())
+	require.Equal(t, 0, h.RoomCount(), "a room nobody confirmed does not outlive the failed subscribe")
 	h.Publish(venue, hallA, realtime.TypeEcho, map[string]int{"n": 1})
 	require.Empty(t, drain(t, c))
+}
+
+// tech.md §9 v11, T4 of docs/audit-v1.md: a flood of subscribe on hall_id values that belong to no
+// venue must not grow the hub's room map.
+func TestFloodOfInvalidHallIDsDoesNotGrowTheRoomCount(t *testing.T) {
+	h := newHub()
+	for i := 0; i < 1000; i++ {
+		c := realtime.NewClient("s1", venue, "n", realtime.BufferSize, nil)
+		garbage := fmt.Sprintf("garbage-%d", i)
+		err := h.Subscribe(t.Context(), c, garbage, &fakeSnap{err: domain.ErrNotFound})
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		require.Zero(t, h.RoomCount(), "garbage hall_id %d left a room behind", i)
+	}
+
+	// A real hall still gets its room, and keeps it once the sole subscriber leaves the attempt.
+	c := subscribed(t, h, "s1", hallA)
+	require.Equal(t, 1, h.RoomCount())
+	h.Leave(c)
+	require.Equal(t, 1, h.RoomCount(), "a real hall's room survives its last member leaving")
 }
 
 func TestResubscribeMovesTheClientToTheNewRoom(t *testing.T) {
