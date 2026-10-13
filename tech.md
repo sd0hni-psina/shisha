@@ -368,6 +368,7 @@ CLAUDE.md
   backup-db.sh                    часовой дамп, age, rclone, хранение 48ч/30д
   restore-db.sh                   восстановление последней копии на чистую базу
   bootstrap.sh                    подъём чистой машины: docker, релиз, restore-db.sh, migrate, up
+  shisha-backup.service, .timer   systemd-юнит часового бэкапа, устанавливает bootstrap.sh
 .github/workflows/
   deploy-staging.yml              автодеплой main на staging
   rollback.yml                    возврат на shisha-api:prev и прежнюю статику

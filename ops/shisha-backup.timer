@@ -1,0 +1,9 @@
+[Unit]
+Description=Run shisha-backup.service hourly (tech.md §14 v11, T27)
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
