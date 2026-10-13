@@ -20,8 +20,10 @@ func runSeed(ctx context.Context, a app, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("seed flags: %w", err)
 	}
-	if *reset && a.cfg.IsProd() {
-		return errors.New("seed: -reset is refused when APP_ENV=prod")
+	if a.cfg.IsProd() {
+		// The seed owner password and join code live in the public repository (tech.md §14 v11, T1 of
+		// docs/audit-v1.md): prod gets its data through migrate and a real register, never this.
+		return errors.New("seed: refused when APP_ENV=prod")
 	}
 	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL)
 	if err != nil {

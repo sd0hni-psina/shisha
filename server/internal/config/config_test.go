@@ -166,6 +166,18 @@ func TestProductionDoesNotFallBackToDevelopmentDefaults(t *testing.T) {
 	require.True(t, cfg.IsProd())
 }
 
+// tech.md §15, T32 of docs/audit-v1.md: an unset LOG_LEVEL must not run prod at debug verbosity,
+// but an explicit value, even the dev default, is still honored.
+func TestLogLevelDefaultsToInfoInProduction(t *testing.T) {
+	cfg, err := config.Load(env(validProd()))
+	require.NoError(t, err)
+	require.Equal(t, slog.LevelInfo, cfg.LogLevel)
+
+	cfg, err = config.Load(env(with(validProd(), "LOG_LEVEL", "debug")))
+	require.NoError(t, err)
+	require.Equal(t, slog.LevelDebug, cfg.LogLevel, "an explicit choice is still respected")
+}
+
 // tech.md §8 v4: hk_rt is Secure in production and behind https, plain on a local http origin.
 func TestSecureCookies(t *testing.T) {
 	cases := []struct {

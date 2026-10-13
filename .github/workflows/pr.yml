@@ -45,6 +45,8 @@ jobs:
           cache-dependency-path: server/go.sum
       - name: go vet
         run: go vet ./...
+      - name: go mod tidy -diff
+        run: go mod tidy -diff
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
