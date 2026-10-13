@@ -13,6 +13,9 @@ name: deploy-staging
 on:
   push:
     branches: [main]
+  # Lets a slice branch be deployed for a one-off check before it merges, e.g. with
+  # `gh workflow run deploy-staging.yml --ref <branch>`.
+  workflow_dispatch:
 
 permissions:
   contents: read
