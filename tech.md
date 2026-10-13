@@ -1872,7 +1872,7 @@ timer.example.kz {
 
 - Блок `handle /ws` убран: WS живёт на `/api/v1/ws` и уже проксируется блоком `/api/*`, отдельный блок ни разу не совпадал с запросом.
 - Заголовки безопасности на каждый ответ: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. `connect-src 'self'` покрывает и `wss:` того же origin: правило CSP не различает схему, только origin. Инлайновых скриптов и стилей на страницах PWA нет, `style-src` и `script-src` отдельно не ослабляются.
-- Caddyfile деплоя монтируется как каталог (`./releases:/etc/caddy/releases:ro` вместо файла), и деплой-шаг после замены файла шлёт `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`. Bind mount одного файла не замечает замену инода при `mv` на хосте, Caddy держит старый конфиг в памяти до явной команды (раздел 1.3 `docs/audit-v1.md`, T5).
+- Деплой кладёт новый Caddyfile через `cp`, не через `mv`: bind mount одного файла держится за инод, а `mv` на хосте подменяет его новым, и контейнер продолжает видеть старый. `cp` пишет в тот же инод на месте, его видит и bind mount. После копирования деплой-шаг шлёт `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`: Caddy держит разобранный конфиг в памяти и не перечитывает файл сам (раздел 1.3 `docs/audit-v1.md`, T5).
 
 ### Миграции
 
