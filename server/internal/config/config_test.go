@@ -47,6 +47,7 @@ func TestLoadDefaultsForDevelopment(t *testing.T) {
 	require.Equal(t, 2160*time.Hour, cfg.RefreshTTL)
 	require.Equal(t, time.Second, cfg.SchedulerTick)
 	require.Equal(t, 5*time.Second, cfg.PushTick)
+	require.Equal(t, 24*time.Hour, cfg.CleanupTick)
 	require.Equal(t, config.PushFake, cfg.PushProvider)
 	require.Equal(t, slog.LevelDebug, cfg.LogLevel)
 	require.Contains(t, cfg.DatabaseURL, "localhost:5432/hookah")

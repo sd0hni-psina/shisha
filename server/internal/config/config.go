@@ -39,6 +39,7 @@ type Config struct {
 	CookieDomain    string
 	SchedulerTick   time.Duration
 	PushTick        time.Duration
+	CleanupTick     time.Duration
 	PushProvider    string
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
@@ -71,6 +72,7 @@ var devDefaults = map[string]string{ //nolint:gosec // local development credent
 	"COOKIE_DOMAIN":  "localhost",
 	"SCHEDULER_TICK": "1s",
 	"PUSH_TICK":      "5s",
+	"CLEANUP_TICK":   "24h",
 	"PUSH_PROVIDER":  PushFake,
 	"VAPID_SUBJECT":  "mailto:admin@example.kz",
 	"LOG_LEVEL":      "debug",
@@ -135,6 +137,7 @@ func Load(getenv func(string) string) (Config, error) {
 		CookieDomain:    get("COOKIE_DOMAIN"),
 		SchedulerTick:   duration("SCHEDULER_TICK"),
 		PushTick:        duration("PUSH_TICK"),
+		CleanupTick:     duration("CLEANUP_TICK"),
 		PushProvider:    get("PUSH_PROVIDER"),
 		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY"),
 		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY"),
