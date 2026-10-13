@@ -175,6 +175,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Pinger:     pool,
 		Registrars: registrars,
 		Proxy:      httpx.NewProxyTrust(a.cfg.TrustedProxy, net.DefaultResolver.LookupNetIP, time.Now),
+		Heartbeats: map[string]httpx.Heartbeat{"scheduler": sched, "push": worker},
 	}), runners
 }
 
