@@ -34,6 +34,12 @@ make test         # go test -race против Postgres из make db-up, vitest
 make e2e          # Playwright на production-сборке против API на :8090 и базы hookah_e2e, сид каждый прогон
 ```
 
+Нагрузочный тест тика планировщика на 100 000 завершённых кальянов (tech.md §19 слайс 6, T24 `docs/audit-v1.md`) не входит в `make test`: сид под него занимает секунды и смысла гонять его на каждый PR нет. Прогоняется руками перед слайсом, который его требует, результат пишется в тело PR:
+
+```sh
+cd server && PERF_TEST=1 go test ./internal/scheduler/... -run TestTickStaysFastWithALargeFinishedHistory -v
+```
+
 ## Тестовый VPS
 
 Делается один раз.

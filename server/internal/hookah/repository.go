@@ -237,10 +237,17 @@ type Repeat struct {
 // push_repeat_sec old gets the next one, up to push_max_attempts, both from the hookah's own snapshot.
 // An expired hookah repeats only its expire event. last_push_at moves with the round, so a second run of
 // the same tick finds nothing.
+//
+// The CTE is materialized so the plan always starts from live hookahs, however many finished ones
+// have piled up: a finished hookah's events stay due forever for history (tech.md §7), and walking
+// every one of them to filter them back out is what tech.md §7 v11 (T24 of docs/audit-v1.md) fixes.
 func (r *Repository) RepeatPushes(ctx context.Context, q store.Querier, now time.Time) ([]Repeat, error) {
 	rows, err := q.Query(ctx, `
+		with live as materialized (
+		  select id, venue_id, state, plan_snapshot from hookahs where state in ('active', 'expired')
+		)
 		update service_events e set push_attempts = e.push_attempts + 1, last_push_at = $1
-		from hookahs h
+		from live h
 		where h.id = e.hookah_id
 		  and e.state = 'due'
 		  and (h.state = 'active' or (h.state = 'expired' and e.kind = 'expire'))
@@ -266,14 +273,18 @@ func (r *Repository) RepeatPushes(ctx context.Context, q store.Querier, now time
 }
 
 // MarkMissed is scheduler query 2: due events left unconfirmed past missed_after_sec of the hookah's
-// own plan_snapshot become missed. Events of a finished hookah stay due for history (tech.md §7 v3).
+// own plan_snapshot become missed. Events of a finished hookah stay due for history (tech.md §7 v3),
+// and the materialized CTE keeps that history from growing the scan (tech.md §7 v11, same reason as
+// RepeatPushes above).
 func (r *Repository) MarkMissed(ctx context.Context, q store.Querier, now time.Time) ([]EventRef, error) {
 	return refs(ctx, q, "mark missed events", `
+		with live as materialized (
+		  select id, plan_snapshot from hookahs where state in ('active', 'expired')
+		)
 		update service_events e set state = 'missed'
-		from hookahs h
+		from live h
 		where h.id = e.hookah_id
 		  and e.state = 'due'
-		  and h.state != 'finished'
 		  and e.due_at + make_interval(secs => (h.plan_snapshot->>'missed_after_sec')::int) <= $1
 		returning e.id, e.hookah_id`, now)
 }
