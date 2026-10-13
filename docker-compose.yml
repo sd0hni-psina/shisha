@@ -1,8 +1,17 @@
 name: shisha
 
+# x-logging bounds every container's log file instead of letting a flood of garbage requests fill
+# the disk (tech.md §14 v11, T29 of docs/audit-v1.md).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
-    image: postgres:16
+    # Pinned to the minor version running in prod; bump by hand once a month (tech.md §14 v11, T29).
+    image: postgres:16.15
     environment:
       POSTGRES_USER: hookah
       # The VPS sets its own password in .env; the default only suits a dev machine.
@@ -15,9 +24,17 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hookah -d hookah"]
-      interval: 2s
+      # Steady state checks every 30s, not 2s: a database this small does not need checking 30
+      # times a minute, and the CPU spikes from doing so anyway showed up in the audit (tech.md
+      # §14 v11, T29). start_interval keeps `make db-up` fast by checking every 2s until healthy
+      # or 30s pass, whichever comes first.
+      interval: 30s
       timeout: 3s
-      retries: 30
+      retries: 10
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 384m
+    logging: *logging
     restart: unless-stopped
 
   api:
@@ -33,15 +50,20 @@ services:
       DATABASE_URL: postgres://hookah:${POSTGRES_PASSWORD:-hookah}@postgres:5432/hookah?sslmode=disable
       # Only Caddy's X-Forwarded-For names the client for the rate limits; the name survives a new container address.
       TRUSTED_PROXY: caddy
+      # Leaves headroom under mem_limit for the Go runtime's own bookkeeping outside the heap.
+      GOMEMLIMIT: 200MiB
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
+    mem_limit: 256m
+    logging: *logging
     restart: unless-stopped
 
   caddy:
-    image: caddy:2
+    # Pinned to the minor version running in prod; bump by hand once a month (tech.md §14 v11, T29).
+    image: caddy:2.11
     profiles: ["vps"]
     depends_on:
       - api
@@ -59,6 +81,7 @@ services:
       - ./web:/srv/site:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging: *logging
     restart: unless-stopped
 
 volumes:
