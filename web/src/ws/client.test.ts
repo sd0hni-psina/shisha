@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refreshAccessToken } from '../api/client';
 import { getOffsetMs, resetClockForTests } from './clock';
-import { FORBIDDEN_CLOSE, hallSocketUrl, IDLE_TIMEOUT_MS, PING_INTERVAL_MS, PONG_TIMEOUT_MS, WsClient, type SocketLike, type WsStatus } from './client';
+import { FORBIDDEN_CLOSE, hallSocketUrl, IDLE_TIMEOUT_MS, LONG_BACKGROUND_MS, PING_INTERVAL_MS, PONG_TIMEOUT_MS, WsClient, type SocketLike, type WsStatus } from './client';
 import type { ServerEnvelope } from './envelope';
 
 class FakeSocket implements SocketLike {
@@ -55,7 +56,7 @@ class Listeners {
 
 const envBase = { v: 1, venue_id: 'v', hall_id: 'h' };
 
-function setup(token: string | null = 'tok', onForbidden?: () => void, onStaleClient?: () => void) {
+function setup(token: string | null = 'tok', onForbidden?: () => void, onStaleClient?: () => void, onLongBackground?: () => void) {
   const sockets: FakeSocket[] = [];
   const doc = new Listeners();
   const win = new Listeners();
@@ -69,6 +70,7 @@ function setup(token: string | null = 'tok', onForbidden?: () => void, onStaleCl
       onStatus: (s) => statuses.push(s),
       onForbidden,
       onStaleClient,
+      onLongBackground,
     },
     {
       createSocket: (url) => {
@@ -285,12 +287,73 @@ describe('WsClient', () => {
     expect(sockets).toHaveLength(1);
   });
 
+  // tech.md §9 v12, T16: a spell hidden of LONG_BACKGROUND_MS or more means the store's cached state
+  // may be stale too, not only the connection.
+  it('calls onLongBackground after a hidden spell of 20 seconds or more', () => {
+    const onLongBackground = vi.fn();
+    const { client, last, doc } = setup('tok', undefined, undefined, onLongBackground);
+    client.start();
+    last().open();
+
+    doc.visibilityState = 'hidden';
+    doc.fire('visibilitychange');
+    vi.advanceTimersByTime(LONG_BACKGROUND_MS);
+    doc.visibilityState = 'visible';
+    doc.fire('visibilitychange');
+
+    expect(onLongBackground).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call onLongBackground after a short hidden spell', () => {
+    const onLongBackground = vi.fn();
+    const { client, last, doc } = setup('tok', undefined, undefined, onLongBackground);
+    client.start();
+    last().open();
+
+    doc.visibilityState = 'hidden';
+    doc.fire('visibilitychange');
+    vi.advanceTimersByTime(LONG_BACKGROUND_MS - 1);
+    doc.visibilityState = 'visible';
+    doc.fire('visibilitychange');
+
+    expect(onLongBackground).not.toHaveBeenCalled();
+  });
+
   it('reconnects at once when the network comes back', () => {
     const { client, sockets, last, win } = setup();
     client.start();
     last().drop();
     win.fire('online');
     expect(sockets).toHaveLength(2);
+  });
+
+  // tech.md §9 v12, T16: a reconnect must not dial with a token keepSessionFresh is in the middle of
+  // replacing on the same background-return event.
+  it('waits out a refresh already in flight before dialing', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    let resolveFetch!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+
+    const refreshPromise = refreshAccessToken();
+    const { client, sockets } = setup();
+    client.start();
+    expect(sockets).toHaveLength(0);
+
+    resolveFetch(new Response(JSON.stringify({ access_token: 'renewed' }), { status: 200 }));
+    await refreshPromise;
+    // connect() chains its own .then() past the refresh settling; a few microtask turns cover it
+    // without depending on how deep that chain happens to be.
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+    expect(sockets).toHaveLength(1);
+
+    vi.unstubAllGlobals();
   });
 
   it('passes valid envelopes on and drops garbage', () => {

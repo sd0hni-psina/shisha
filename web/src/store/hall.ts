@@ -3,7 +3,8 @@ import { create } from 'zustand';
 import { confirmSession, getAccessToken } from '../api/client';
 import type { Hookah, ServiceEvent } from '../api/types';
 import { checkForUpdate } from '../push/registration';
-import { hallSocketUrl, WsClient, type WsDeps, type WsStatus } from '../ws/client';
+import { deviceNow } from '../ws/clock';
+import { hallSocketUrl, RESUBSCRIBE_THROTTLE_MS, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
 import {
   initialHallState,
@@ -12,6 +13,7 @@ import {
   withEventAnswer,
   withHookahAnswer,
   withLayoutAnswer,
+  withLongBackground,
   withStaleClient,
   type HallStoreState,
   type LayoutAnswer,
@@ -40,13 +42,20 @@ function browserDeps(): WsDeps {
 }
 
 let client: WsClient | null = null;
+// tech.md §9 v12 (T16): throttles resubscribe on a seq gap, so a run of messages that each find
+// needsResync still true before the fresh snapshot lands does not resend subscribe on every one.
+let lastResyncSubscribeAt = 0;
 
 export const useHallStore = create<HallStore>((set, get) => {
   const onEnvelope = (env: ServerEnvelope) => {
     const next = reduce(get(), env);
     set(next);
     if (next.needsResync) {
-      client?.resubscribe();
+      const now = deviceNow();
+      if (now - lastResyncSubscribeAt >= RESUBSCRIBE_THROTTLE_MS) {
+        lastResyncSubscribeAt = now;
+        client?.resubscribe();
+      }
     }
   };
   const onStatus = (status: WsStatus) => set(withConnection(get(), status));
@@ -54,6 +63,7 @@ export const useHallStore = create<HallStore>((set, get) => {
     set(withStaleClient(get()));
     void checkForUpdate();
   };
+  const onLongBackground = () => set(withLongBackground(get()));
 
   return {
     ...initialHallState,
@@ -69,6 +79,7 @@ export const useHallStore = create<HallStore>((set, get) => {
         return;
       }
       set({ ...initialHallState, hallId });
+      lastResyncSubscribeAt = 0;
       client = new WsClient(
         {
           url: () => hallSocketUrl(getAccessToken(), window.location),
@@ -77,6 +88,7 @@ export const useHallStore = create<HallStore>((set, get) => {
           onStatus,
           onForbidden: () => void confirmSession(),
           onStaleClient,
+          onLongBackground,
         },
         browserDeps(),
       );

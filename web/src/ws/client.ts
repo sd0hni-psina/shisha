@@ -1,3 +1,4 @@
+import { awaitPendingRefresh, isRefreshPending } from '../api/client';
 import { deviceNow, syncClock } from './clock';
 import { encodeClientMessage, parseEnvelope, type ClientMessage, type ServerEnvelope } from './envelope';
 import { backoffDelay } from './reconnect';
@@ -39,6 +40,12 @@ export type WsClientOptions = {
   onForbidden?: () => void;
   /** A shaped message this build cannot parse: the server moved ahead of it (tech.md §9 v12, T17). */
   onStaleClient?: () => void;
+  /**
+   * The app was hidden for at least LONG_BACKGROUND_MS before coming back (tech.md §9 v12, T16): the
+   * store should drop its stale state and show an honest loading screen until the next snapshot,
+   * rather than a map that may already be minutes out of date.
+   */
+  onLongBackground?: () => void;
 };
 
 /** Close code of a blocked member's sockets (tech.md §9 v8). */
@@ -54,6 +61,11 @@ export const PONG_TIMEOUT_MS = 10_000;
 // readyState still says OPEN. A flaky Wi-Fi access point switch can leave a socket half-open for
 // minutes without ever closing it.
 export const IDLE_TIMEOUT_MS = 45_000;
+// tech.md §9 v12 (T16): a background spell this long or longer is treated as long enough that the
+// store's cached state may already be stale, not just the connection.
+export const LONG_BACKGROUND_MS = 20_000;
+// tech.md §9 v12 (T16): resubscribe repeated faster than this on one connection is dropped.
+export const RESUBSCRIBE_THROTTLE_MS = 5_000;
 
 /**
  * One hall connection: subscribe on open, ping, reconnect with backoff, and an immediate check when
@@ -70,6 +82,11 @@ export class WsClient {
   private idleTimer: unknown = null;
   private pingSentAt: number | null = null;
   private hallId: string;
+  // tech.md §9 v12 (T16): guards against a second connect() superseding one still awaiting a token
+  // refresh, so the two never both go on to open a socket.
+  private connectSeq = 0;
+  // tech.md §9 v12 (T16): device time the page was last hidden, to measure how long it stayed that way.
+  private hiddenAt: number | null = null;
 
   constructor(
     private readonly opts: WsClientOptions,
@@ -124,6 +141,22 @@ export class WsClient {
   }
 
   private connect(): void {
+    const seq = ++this.connectSeq;
+    // tech.md §9 v12 (T16): never dial while a token refresh is in flight, so a reconnect on
+    // background return cannot race keepSessionFresh's own refresh of the same stale token. The
+    // common case (no refresh running) stays fully synchronous, exactly as before T16.
+    if (isRefreshPending()) {
+      void awaitPendingRefresh().then(() => this.resumeConnect(seq));
+      return;
+    }
+    this.resumeConnect(seq);
+  }
+
+  private resumeConnect(seq: number): void {
+    if (this.stopped || this.connectSeq !== seq) {
+      // Stopped, or a later connect() (another reconnectNow while this one awaited) has taken over.
+      return;
+    }
     const url = this.opts.url();
     if (url === null) {
       this.opts.onStatus('closed');
@@ -250,9 +283,19 @@ export class WsClient {
   }
 
   private readonly onVisibility = (): void => {
-    if (this.stopped || this.deps.document?.visibilityState !== 'visible') {
+    if (this.stopped) {
       return;
     }
+    if (this.deps.document?.visibilityState !== 'visible') {
+      this.hiddenAt = deviceNow();
+      return;
+    }
+    // tech.md §9 v12 (T16): a long enough spell hidden means the store's cached state, not only the
+    // connection, may be stale: the master could have missed minutes of confirmations by other masters.
+    if (this.hiddenAt !== null && deviceNow() - this.hiddenAt >= LONG_BACKGROUND_MS) {
+      this.opts.onLongBackground?.();
+    }
+    this.hiddenAt = null;
     if (this.socket?.readyState !== OPEN) {
       this.reconnectNow();
       return;

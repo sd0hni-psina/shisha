@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import type { HallObject, HallState, Hookah, ServiceEvent } from '../api/types';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, withStaleClient, type HallStoreState } from './reducer';
+import {
+  initialHallState,
+  reduce,
+  withConnection,
+  withEventAnswer,
+  withHookahAnswer,
+  withLayoutAnswer,
+  withLongBackground,
+  withStaleClient,
+  type HallStoreState,
+} from './reducer';
 
 const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: 'h' };
 
@@ -152,6 +162,25 @@ describe('withStaleClient', () => {
     const after = withStaleClient(before);
     expect(after.state).toBe(before.state);
     expect(after.seq).toBe(before.seq);
+  });
+});
+
+// tech.md §9 v12, T16: a long background spell drops the cached snapshot, not just the connection.
+describe('withLongBackground', () => {
+  it('clears state and seq so HallScreen falls back to its loading Spinner', () => {
+    const before = run([snapshot(5, 'Зал')]);
+    const after = withLongBackground(before);
+    expect(after.state).toBeNull();
+    expect(after.seq).toBeNull();
+    expect(after.needsResync).toBe(false);
+  });
+
+  it('leaves the connection, hallId and staleClient alone', () => {
+    const before = withStaleClient({ ...run([snapshot(5, 'Зал')]), connection: 'open', hallId: 'h' });
+    const after = withLongBackground(before);
+    expect(after.connection).toBe('open');
+    expect(after.hallId).toBe('h');
+    expect(after.staleClient).toBe(true);
   });
 });
 

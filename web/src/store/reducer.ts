@@ -233,3 +233,12 @@ export function withConnection(s: HallStoreState, status: WsStatus): HallStoreSt
 export function withStaleClient(s: HallStoreState): HallStoreState {
   return s.staleClient ? s : { ...s, staleClient: true };
 }
+
+/**
+ * Drops the cached snapshot after a long spell in the background (tech.md §9 v12, T16): the map
+ * would otherwise keep showing minutes-old positions while a fresh one is on its way. HallScreen
+ * already shows a Spinner for state === null, so this reuses that path rather than a new one.
+ */
+export function withLongBackground(s: HallStoreState): HallStoreState {
+  return { ...s, state: null, seq: null, needsResync: false };
+}

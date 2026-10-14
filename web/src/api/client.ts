@@ -108,6 +108,19 @@ export function refreshAccessToken(): Promise<boolean> {
   return refreshing;
 }
 
+/** True while a refresh is in flight: the WS client checks this before reconnecting (tech.md §9 v12, T16). */
+export function isRefreshPending(): boolean {
+  return refreshing !== null;
+}
+
+/**
+ * Resolves once a refresh already in flight settles, or at once when none is running. Does not start
+ * one itself.
+ */
+export function awaitPendingRefresh(): Promise<void> {
+  return refreshing === null ? Promise.resolve() : refreshing.then(() => undefined, () => undefined);
+}
+
 async function runRefresh(): Promise<boolean> {
   // The service worker trades the same cookie for the Android notification buttons; the shared lock keeps
   // the two trades apart, or the rotated cookie would end this session (tech.md §10 v7).
