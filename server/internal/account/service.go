@@ -221,7 +221,7 @@ func (s *Service) checkPassword(ctx context.Context, email, password string) (Ac
 func (s *Service) Refresh(ctx context.Context, token string) (domain.AccessToken, string, error) {
 	now := s.cfg.Clock()
 	oldHash := auth.HashRefreshToken(token)
-	sess, err := s.cfg.StaffRepo.SessionByRefreshHash(ctx, s.cfg.Pool, oldHash)
+	sess, err := s.cfg.StaffRepo.SessionByRefreshHash(ctx, s.cfg.Pool, oldHash, now)
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.AccessToken{}, "", fmt.Errorf("refresh: unknown or revoked token: %w", domain.ErrUnauthorized)
 	}
