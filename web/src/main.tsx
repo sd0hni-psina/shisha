@@ -11,6 +11,7 @@ import { listenForInstallPrompt } from './push/install';
 import { registerServiceWorker } from './push/registration';
 import { enablePush } from './push/sync';
 import { router } from './routes';
+import { useHallStore } from './store/hall';
 import { useMeStore } from './store/me';
 import { keepSessionFresh, pushApi, useSessionStore } from './store/session';
 import { applyTheme } from './ui';
@@ -31,6 +32,15 @@ useMeStore.subscribe((state) => {
 useSessionStore.subscribe((state, prev) => {
   if (state.status === 'authenticated' && prev.status !== 'authenticated') {
     void enablePush(pushApi, { prompt: false });
+  }
+});
+
+// The hall socket lives for as long as the session, not for as long as the hall route is mounted
+// (tech.md §9 v12, T26): it starts the first time a hall route picks one and stops only here, once,
+// when the session actually ends.
+useSessionStore.subscribe((state, prev) => {
+  if (state.status !== 'authenticated' && prev.status === 'authenticated') {
+    useHallStore.getState().stopHall();
   }
 });
 

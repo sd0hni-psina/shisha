@@ -7,6 +7,7 @@ const NO_OBJECTS: HallState['objects'] = [];
 const NO_HOOKAHS: HallState['hookahs'] = [];
 
 export const selectConnection = (s: HallStoreState) => s.connection;
+export const selectHallId = (s: HallStoreState) => s.hallId;
 export const selectSeq = (s: HallStoreState) => s.seq;
 export const selectHallName = (s: HallStoreState) => s.state?.hall.name ?? null;
 export const selectStaffOnline = (s: HallStoreState) => s.state?.staff_online ?? NO_STAFF;

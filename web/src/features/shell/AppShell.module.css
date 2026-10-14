@@ -1,0 +1,11 @@
+/* Positioned the same everywhere (tech.md §10 v12, T9): unlike the hall screen's own toast slot, this
+   one has no tab bar to sit above on every route, so it anchors straight off the safe area. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sp6) + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp8));
+  transform: translateX(-50%);
+}

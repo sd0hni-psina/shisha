@@ -9,7 +9,7 @@ import { resolveDeepLink, type PushPayload } from '../../push/payload';
 import { setBadge } from '../../push/registration';
 import { taskSound } from '../../push/sound';
 import { useHallStore } from '../../store/hall';
-import { selectDueAlert, selectHall, selectHookahs, selectObjects } from '../../store/selectors';
+import { selectDueAlert, selectHall, selectHallId, selectHookahs, selectObjects } from '../../store/selectors';
 import { useServerSecond } from '../../ui';
 import { serverNow } from '../../ws/clock';
 import { objectName } from './format';
@@ -52,17 +52,23 @@ export function stillOpen(hookahs: Hookah[], hookahId: string, eventId: string):
   return e !== undefined && (e.state === 'due' || e.state === 'pending');
 }
 
-/** Raises banners and keeps the badge and the notifications of the hall in step with its store. */
-export function useHallAlerts(hallId: string): void {
+/**
+ * Raises banners and keeps the badge and the notifications of the active hall in step with its
+ * store. Mounted once at the app root (tech.md §10 v12, T9), not inside the hall route: a push or a
+ * service.due of the hall the socket is subscribed to (tech.md §9 v12, T26) must raise its banner on
+ * the profile, the plan, staff or the layout editor too, not only while the map itself is on screen.
+ */
+export function useHallAlerts(): void {
   const navigate = useNavigate();
   const show = useNotice((s) => s.show);
   const dueAlert = useHallStore(selectDueAlert);
   const hall = useHallStore(selectHall);
+  const hallId = useHallStore(selectHallId);
   const objects = useHallStore(selectObjects);
   const hookahs = useHallStore(selectHookahs);
   const now = useServerSecond();
   const gate = useRef(new BannerGate());
-  const loaded = hall?.id === hallId;
+  const loaded = hall !== null && hall.id === hallId;
 
   useEffect(() => taskSound().arm(), []);
 
@@ -74,7 +80,7 @@ export function useHallAlerts(hallId: string): void {
   });
 
   useEffect(() => {
-    if (dueAlert === null) {
+    if (dueAlert === null || hallId === null) {
       return;
     }
     const object = objects.find((o) => o.id === dueAlert.objectId);
@@ -107,7 +113,7 @@ export function useHallAlerts(hallId: string): void {
   }, [count]);
 
   useEffect(() => {
-    if (loaded) {
+    if (loaded && hallId !== null) {
       void closeNotifications((d) => d.hall_id === hallId && !stillOpen(hookahs, d.hookah_id, d.event_id));
     }
   }, [loaded, hallId, hookahs]);

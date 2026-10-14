@@ -18,11 +18,13 @@ afterEach(() => {
 });
 
 describe('ConnectionPanel', () => {
-  it('opens the hall connection on mount and closes it on unmount', () => {
+  // tech.md §9 v12, T26: the socket lives at the app level, not with this panel. Leaving the screen
+  // must not stop it for the rest of the app, which still needs it after the master leaves settings.
+  it('asks for the hall connection on mount and never stops it on unmount', () => {
     const { unmount } = render(<ConnectionPanel hallId="h1" />);
     expect(startHall).toHaveBeenCalledWith('h1');
     unmount();
-    expect(stopHall).toHaveBeenCalled();
+    expect(stopHall).not.toHaveBeenCalled();
   });
 
   it('says the link is down in words and keeps the echo button off', () => {
