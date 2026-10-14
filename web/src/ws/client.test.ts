@@ -55,7 +55,7 @@ class Listeners {
 
 const envBase = { v: 1, venue_id: 'v', hall_id: 'h' };
 
-function setup(token: string | null = 'tok', onForbidden?: () => void) {
+function setup(token: string | null = 'tok', onForbidden?: () => void, onStaleClient?: () => void) {
   const sockets: FakeSocket[] = [];
   const doc = new Listeners();
   const win = new Listeners();
@@ -68,6 +68,7 @@ function setup(token: string | null = 'tok', onForbidden?: () => void) {
       onEnvelope: (e) => envelopes.push(e),
       onStatus: (s) => statuses.push(s),
       onForbidden,
+      onStaleClient,
     },
     {
       createSocket: (url) => {
@@ -300,6 +301,18 @@ describe('WsClient', () => {
     last().receive({ v: 9 });
     last().receive({ ...envBase, type: 'echo', seq: 1, ts: '2026-09-23T18:00:01Z', data: { payload: 'hi', from_staff_id: 's1' } });
     expect(envelopes.map((e) => e.type)).toEqual(['echo']);
+  });
+
+  // tech.md §9 v12, T17: a shaped envelope with an unrecognized type reports staleness, not a drop.
+  it('calls onStaleClient for a shaped envelope this build does not understand, without reconnecting', () => {
+    const onStaleClient = vi.fn();
+    const { client, sockets, last, envelopes } = setup('tok', undefined, onStaleClient);
+    client.start();
+    last().open();
+    last().receive({ ...envBase, type: 'hookah.exploded', seq: 1, ts: '2026-09-23T18:00:01Z', data: {} });
+    expect(onStaleClient).toHaveBeenCalledTimes(1);
+    expect(envelopes).toEqual([]);
+    expect(sockets).toHaveLength(1);
   });
 
   it('sends nothing and reconnects no more after stop', () => {

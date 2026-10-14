@@ -2,9 +2,20 @@ import { create } from 'zustand';
 
 import { confirmSession, getAccessToken } from '../api/client';
 import type { Hookah, ServiceEvent } from '../api/types';
+import { checkForUpdate } from '../push/registration';
 import { hallSocketUrl, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, type HallStoreState, type LayoutAnswer } from './reducer';
+import {
+  initialHallState,
+  reduce,
+  withConnection,
+  withEventAnswer,
+  withHookahAnswer,
+  withLayoutAnswer,
+  withStaleClient,
+  type HallStoreState,
+  type LayoutAnswer,
+} from './reducer';
 
 type HallStore = HallStoreState & {
   startHall: (hallId: string) => void;
@@ -39,6 +50,10 @@ export const useHallStore = create<HallStore>((set, get) => {
     }
   };
   const onStatus = (status: WsStatus) => set(withConnection(get(), status));
+  const onStaleClient = () => {
+    set(withStaleClient(get()));
+    void checkForUpdate();
+  };
 
   return {
     ...initialHallState,
@@ -46,8 +61,9 @@ export const useHallStore = create<HallStore>((set, get) => {
       if (client !== null) {
         if (get().hallId !== hallId) {
           // tech.md §9 v8: another hall on the same socket. The store starts empty for the new hall and
-          // waits for its snapshot; envelopes of the old room are dropped by hall_id.
-          set({ ...initialHallState, hallId, connection: get().connection });
+          // waits for its snapshot; envelopes of the old room are dropped by hall_id. staleClient
+          // survives the switch: a build stale on one hall is stale on every hall (tech.md §9 v12).
+          set({ ...initialHallState, hallId, connection: get().connection, staleClient: get().staleClient });
           client.setHall(hallId);
         }
         return;
@@ -60,6 +76,7 @@ export const useHallStore = create<HallStore>((set, get) => {
           onEnvelope,
           onStatus,
           onForbidden: () => void confirmSession(),
+          onStaleClient,
         },
         browserDeps(),
       );

@@ -40,7 +40,7 @@ describe('parseEnvelope against contracts/fixtures/ws_events.json', () => {
   });
 
   it.each(server.map((e) => [e.name, e.envelope] as const))('accepts: %s', (_name, envelope) => {
-    expect(parseEnvelope(envelope)).not.toBeNull();
+    expect(parseEnvelope(envelope).kind).toBe('ok');
   });
 
   it('encodes every client message of the fixture byte for byte', () => {
@@ -51,15 +51,23 @@ describe('parseEnvelope against contracts/fixtures/ws_events.json', () => {
   });
 });
 
-describe('parseEnvelope rejects', () => {
+describe('parseEnvelope rejects as invalid (tech.md §9 v12, T17): the envelope shape itself is broken', () => {
   const pong = { v: 1, type: 'pong', seq: 0, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: null, data: { server_time: '2026-09-23T18:00:00Z' } };
   it.each([
     ['a non-object', 'pong'],
     ['another version', { ...pong, v: 2 }],
-    ['an unknown type', { ...pong, type: 'hookah.exploded' }],
     ['a negative seq', { ...pong, seq: -1 }],
     ['a fractional seq', { ...pong, seq: 1.5 }],
     ['a numeric hall_id', { ...pong, hall_id: 7 }],
+  ])('%s', (_name, raw) => {
+    expect(parseEnvelope(raw).kind).toBe('invalid');
+  });
+});
+
+describe('parseEnvelope reports stale_client (tech.md §9 v12, T17): v, type and seq are shaped fine, but this build does not understand the rest', () => {
+  const pong = { v: 1, type: 'pong', seq: 0, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: null, data: { server_time: '2026-09-23T18:00:00Z' } };
+  it.each([
+    ['an unknown type', { ...pong, type: 'hookah.exploded' }],
     ['a pong without server_time', { ...pong, data: {} }],
     ['an error without code', { ...pong, type: 'error', data: { message: 'x' } }],
     ['a snapshot without objects', { ...pong, type: 'state.snapshot', data: { server_time: 'x', hall: { id: 'h', name: 'n' }, plan: {}, hookahs: [], staff_online: [] } }],
@@ -93,7 +101,7 @@ describe('parseEnvelope rejects', () => {
       },
     ],
   ])('%s', (_name, raw) => {
-    expect(parseEnvelope(raw)).toBeNull();
+    expect(parseEnvelope(raw).kind).toBe('stale_client');
   });
 });
 

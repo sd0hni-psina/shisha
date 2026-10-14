@@ -510,6 +510,11 @@ export const ru = {
   offline: {
     banner: 'Нет связи. Действия вернутся, когда появится сеть',
   },
+  // tech.md §9 v12, T17: shown in the same place as the offline banner when the socket is fine but
+  // this build does not understand a message.
+  staleClient: {
+    banner: 'Доступно обновление. Перезагрузите приложение',
+  },
   // One message per code of the closed list in tech.md §8. The client shows these by code
   // and never shows the server's debug message.
   errors: {

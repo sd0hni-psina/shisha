@@ -37,6 +37,8 @@ export type WsClientOptions = {
   onStatus: (status: WsStatus) => void;
   /** The server closed the socket with FORBIDDEN_CLOSE: the member may be blocked (tech.md §9 v8). */
   onForbidden?: () => void;
+  /** A shaped message this build cannot parse: the server moved ahead of it (tech.md §9 v12, T17). */
+  onStaleClient?: () => void;
 };
 
 /** Close code of a blocked member's sockets (tech.md §9 v8). */
@@ -173,10 +175,17 @@ export class WsClient {
     } catch {
       return;
     }
-    const env = parseEnvelope(raw);
-    if (env === null) {
+    const parsed = parseEnvelope(raw);
+    if (parsed.kind === 'invalid') {
       return;
     }
+    if (parsed.kind === 'stale_client') {
+      // The socket is fine; this build just does not understand what the server just sent it
+      // (tech.md §9 v12, T17).
+      this.opts.onStaleClient?.();
+      return;
+    }
+    const env = parsed.envelope;
     const receivedAt = deviceNow();
     if (env.type === 'pong') {
       // The round trip of our own ping gives the best estimate: server time sits at its midpoint.

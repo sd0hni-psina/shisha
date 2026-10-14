@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HallObject, HallState, Hookah, ServiceEvent } from '../api/types';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, type HallStoreState } from './reducer';
+import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, withStaleClient, type HallStoreState } from './reducer';
 
 const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id: 'h' };
 
@@ -134,6 +134,24 @@ describe('hall reducer', () => {
     const after = run([echo(2), snapshot(1, 'Зал после рестарта'), echo(2)], reconnecting);
     expect(after.state?.hall.name).toBe('Зал после рестарта');
     expect(after.seq).toBe(2);
+  });
+});
+
+// tech.md §9 v12, T17: the socket is fine, this build just does not understand a message.
+describe('withStaleClient', () => {
+  it('sets staleClient and stays true once set', () => {
+    const once = withStaleClient(initialHallState);
+    expect(once.staleClient).toBe(true);
+    const twice = withStaleClient(once);
+    expect(twice.staleClient).toBe(true);
+    expect(twice).toBe(once); // idempotent: no new object when it was already set
+  });
+
+  it('does not disturb the rest of the state', () => {
+    const before = run([snapshot(5, 'Зал')]);
+    const after = withStaleClient(before);
+    expect(after.state).toBe(before.state);
+    expect(after.seq).toBe(before.seq);
   });
 });
 
