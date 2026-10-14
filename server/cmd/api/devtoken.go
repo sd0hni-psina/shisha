@@ -32,7 +32,7 @@ func runDevToken(ctx context.Context, a app, args []string) error {
 		return errors.New("devtoken: -staff is required")
 	}
 
-	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL)
+	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL, poolOptions(a.cfg))
 	if err != nil {
 		return fmt.Errorf("devtoken: %w", err)
 	}

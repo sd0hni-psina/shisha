@@ -43,7 +43,7 @@ func runServe(ctx context.Context, a app, args []string) error {
 		return fmt.Errorf("serve flags: %w", err)
 	}
 
-	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL)
+	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL, poolOptions(a.cfg))
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}

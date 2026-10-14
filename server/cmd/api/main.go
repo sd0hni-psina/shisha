@@ -13,12 +13,23 @@ import (
 	"syscall"
 
 	"shisha/server/internal/config"
+	"shisha/server/internal/store"
 )
 
 // app carries what every subcommand needs.
 type app struct {
 	cfg    config.Config
 	logger *slog.Logger
+}
+
+// poolOptions carries the DB tuning of tech.md §14 v12 (T13) to every subcommand that opens a pool.
+func poolOptions(cfg config.Config) store.PoolOptions {
+	return store.PoolOptions{
+		MaxConns:         int32(cfg.DBPoolSize),
+		StatementTimeout: cfg.DBStatementTimeout,
+		LockTimeout:      cfg.DBLockTimeout,
+		IdleTxTimeout:    cfg.DBIdleTxTimeout,
+	}
 }
 
 type command func(ctx context.Context, a app, args []string) error
