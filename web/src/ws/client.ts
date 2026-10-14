@@ -45,8 +45,13 @@ export const FORBIDDEN_CLOSE = 4403;
 const OPEN = 1;
 // tech.md §9: the client pings every 20 s, the server drops a socket silent for 60 s.
 export const PING_INTERVAL_MS = 20_000;
-// After returning from background, a socket that does not answer a ping this fast is dead.
-export const PROBE_TIMEOUT_MS = 5_000;
+// tech.md §9 v12 (T10): every ping, not just the one after a background return, waits this long for
+// its pong before the socket counts as dead.
+export const PONG_TIMEOUT_MS = 10_000;
+// tech.md §9 v12 (T10): a socket silent for this long, pong or anything else, is dead even if
+// readyState still says OPEN. A flaky Wi-Fi access point switch can leave a socket half-open for
+// minutes without ever closing it.
+export const IDLE_TIMEOUT_MS = 45_000;
 
 /**
  * One hall connection: subscribe on open, ping, reconnect with backoff, and an immediate check when
@@ -59,7 +64,8 @@ export class WsClient {
   private stopped = true;
   private reconnectTimer: unknown = null;
   private pingTimer: unknown = null;
-  private probeTimer: unknown = null;
+  private pongTimer: unknown = null;
+  private idleTimer: unknown = null;
   private pingSentAt: number | null = null;
   private hallId: string;
 
@@ -130,7 +136,11 @@ export class WsClient {
       }
       this.opts.onStatus('open');
       this.resubscribe();
+      // tech.md §9 v12 (T22): the first ping goes out now, not after a 20 s wait, so the first
+      // offset estimate does not sit on a stale guess for a fifth of a minute.
+      this.ping();
       this.schedulePing();
+      this.scheduleIdle();
     };
     socket.onmessage = (ev) => {
       if (this.socket === socket) {
@@ -155,6 +165,8 @@ export class WsClient {
     if (typeof data !== 'string') {
       return;
     }
+    // tech.md §9 v12 (T10): any message, even one that fails to parse, proves the socket is alive.
+    this.scheduleIdle();
     let raw: unknown;
     try {
       raw = JSON.parse(data);
@@ -170,7 +182,7 @@ export class WsClient {
       // The round trip of our own ping gives the best estimate: server time sits at its midpoint.
       syncClock(env.data.server_time, this.pingSentAt ?? undefined, receivedAt);
       this.pingSentAt = null;
-      this.clearProbe();
+      this.clearPongTimer();
     } else {
       // tech.md §9: ts is the send time of every message, the offset follows it.
       syncClock(env.ts, undefined, receivedAt);
@@ -196,9 +208,16 @@ export class WsClient {
     }, delay);
   }
 
+  // tech.md §9 v12 (T10): every ping, not only the one after a background return, arms its own
+  // pong deadline. A ping sent while the socket is not open skips the deadline: nothing will answer it.
   private ping(): void {
     if (this.send({ v: 1, type: 'ping', data: {} })) {
       this.pingSentAt = deviceNow();
+      this.clearPongTimer();
+      this.pongTimer = this.deps.setTimeout(() => {
+        this.pongTimer = null;
+        this.reconnectNow();
+      }, PONG_TIMEOUT_MS);
     }
   }
 
@@ -209,6 +228,18 @@ export class WsClient {
     }, PING_INTERVAL_MS);
   }
 
+  // tech.md §9 v12 (T10): the idle watchdog is the backstop for a socket that answers nothing at all,
+  // not even to confirm it is dead; 45 s of total silence reconnects regardless of readyState.
+  private scheduleIdle(): void {
+    if (this.idleTimer !== null) {
+      this.deps.clearTimeout(this.idleTimer);
+    }
+    this.idleTimer = this.deps.setTimeout(() => {
+      this.idleTimer = null;
+      this.reconnectNow();
+    }, IDLE_TIMEOUT_MS);
+  }
+
   private readonly onVisibility = (): void => {
     if (this.stopped || this.deps.document?.visibilityState !== 'visible') {
       return;
@@ -217,13 +248,9 @@ export class WsClient {
       this.reconnectNow();
       return;
     }
-    // Open on paper; a ping with a short deadline tells whether it still is.
+    // Open on paper; a ping with its usual 10 s pong deadline tells whether it still is (tech.md §9
+    // v12): iOS freezes the socket in the background and may still report it as open.
     this.ping();
-    this.clearProbe();
-    this.probeTimer = this.deps.setTimeout(() => {
-      this.probeTimer = null;
-      this.reconnectNow();
-    }, PROBE_TIMEOUT_MS);
   };
 
   private readonly reconnectNow = (): void => {
@@ -247,22 +274,23 @@ export class WsClient {
     }
   }
 
-  private clearProbe(): void {
-    if (this.probeTimer !== null) {
-      this.deps.clearTimeout(this.probeTimer);
-      this.probeTimer = null;
+  private clearPongTimer(): void {
+    if (this.pongTimer !== null) {
+      this.deps.clearTimeout(this.pongTimer);
+      this.pongTimer = null;
     }
   }
 
   private clearTimers(): void {
-    for (const t of [this.reconnectTimer, this.pingTimer]) {
+    for (const t of [this.reconnectTimer, this.pingTimer, this.idleTimer]) {
       if (t !== null) {
         this.deps.clearTimeout(t);
       }
     }
     this.reconnectTimer = null;
     this.pingTimer = null;
-    this.clearProbe();
+    this.idleTimer = null;
+    this.clearPongTimer();
   }
 }
 

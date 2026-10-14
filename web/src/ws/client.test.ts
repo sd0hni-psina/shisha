@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getOffsetMs, resetClockForTests } from './clock';
-import { FORBIDDEN_CLOSE, hallSocketUrl, PING_INTERVAL_MS, PROBE_TIMEOUT_MS, WsClient, type SocketLike, type WsStatus } from './client';
+import { FORBIDDEN_CLOSE, hallSocketUrl, IDLE_TIMEOUT_MS, PING_INTERVAL_MS, PONG_TIMEOUT_MS, WsClient, type SocketLike, type WsStatus } from './client';
 import type { ServerEnvelope } from './envelope';
 
 class FakeSocket implements SocketLike {
@@ -104,12 +104,13 @@ describe('WsClient', () => {
     expect(sockets).toHaveLength(1);
     expect(last().sent).toEqual([
       { v: 1, type: 'subscribe', data: { hall_id: 'h' } },
+      { v: 1, type: 'ping', data: {} },
       { v: 1, type: 'subscribe', data: { hall_id: 'vip' } },
     ]);
     last().drop();
     vi.advanceTimersByTime(1000);
     last().open();
-    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'vip' } }]);
+    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'vip' } }, { v: 1, type: 'ping', data: {} }]);
   });
 
   it('subscribes a socket that was still connecting to the hall picked meanwhile', () => {
@@ -117,7 +118,7 @@ describe('WsClient', () => {
     client.start();
     client.setHall('vip');
     last().open();
-    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'vip' } }]);
+    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'vip' } }, { v: 1, type: 'ping', data: {} }]);
   });
 
   it('asks for a session check on a 4403 close and keeps the reconnect scheduled', () => {
@@ -141,7 +142,7 @@ describe('WsClient', () => {
     client.start();
     expect(last().url).toBe('wss://timer.example.kz/api/v1/ws?access_token=tok');
     last().open();
-    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'h' } }]);
+    expect(last().sent).toEqual([{ v: 1, type: 'subscribe', data: { hall_id: 'h' } }, { v: 1, type: 'ping', data: {} }]);
     expect(statuses).toEqual(['connecting', 'open']);
   });
 
@@ -152,15 +153,15 @@ describe('WsClient', () => {
     expect(statuses).toEqual(['closed']);
   });
 
-  it('pings every 20 seconds and syncs the clock from the round trip', () => {
+  it('pings right on open, then every 20 seconds, and syncs the clock from the round trip', () => {
     const { client, last } = setup();
     client.start();
     last().open();
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    // tech.md §9 v12 (T22): the first ping goes out immediately, not after a 20 s wait.
     expect(last().types()).toEqual(['subscribe', 'ping']);
     // Reply 200 ms later; the server clock runs 10 minutes ahead of the device.
     vi.advanceTimersByTime(200);
-    last().receive({ ...envBase, type: 'pong', seq: 0, ts: '2026-09-23T18:10:20.100Z', data: { server_time: '2026-09-23T18:10:20.100Z' } });
+    last().receive({ ...envBase, type: 'pong', seq: 0, ts: '2026-09-23T18:10:00.100Z', data: { server_time: '2026-09-23T18:10:00.100Z' } });
     expect(getOffsetMs()).toBe(10 * 60_000);
     vi.advanceTimersByTime(PING_INTERVAL_MS);
     expect(last().types()).toEqual(['subscribe', 'ping', 'ping']);
@@ -182,7 +183,7 @@ describe('WsClient', () => {
     vi.advanceTimersByTime(1);
     expect(sockets).toHaveLength(3);
     last().open();
-    expect(last().types()).toEqual(['subscribe']);
+    expect(last().types()).toEqual(['subscribe', 'ping']);
   });
 
   it('resets the backoff once a snapshot arrives', () => {
@@ -214,27 +215,63 @@ describe('WsClient', () => {
     expect(sockets).toHaveLength(2);
   });
 
-  it('probes an "open" socket on return and replaces it when no pong comes in 5 seconds', () => {
+  it('pings an "open" socket on return and replaces it when no pong comes in 10 seconds', () => {
     const { client, sockets, last, doc } = setup();
     client.start();
     last().open();
     doc.fire('visibilitychange');
-    expect(last().types()).toEqual(['subscribe', 'ping']);
-    vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
+    // The open() ping plus the visibility-triggered one, which restarts the pong deadline.
+    expect(last().types()).toEqual(['subscribe', 'ping', 'ping']);
+    vi.advanceTimersByTime(PONG_TIMEOUT_MS - 1);
     expect(sockets).toHaveLength(1);
     vi.advanceTimersByTime(1);
     expect(sockets).toHaveLength(2);
     expect(sockets[0]!.closed).toBe(true);
   });
 
-  it('keeps a socket that answers the probe', () => {
+  it('keeps a socket that answers the ping sent on return', () => {
     const { client, sockets, last, doc } = setup();
     client.start();
     last().open();
     doc.fire('visibilitychange');
     last().receive({ ...envBase, type: 'pong', seq: 0, ts: '2026-09-23T18:00:00Z', data: { server_time: '2026-09-23T18:00:00Z' } });
-    vi.advanceTimersByTime(PROBE_TIMEOUT_MS * 2);
+    vi.advanceTimersByTime(PONG_TIMEOUT_MS * 2);
     expect(sockets).toHaveLength(1);
+  });
+
+  // tech.md §9 v12 (T10): every scheduled ping carries the same 10 s pong deadline, not only the one
+  // after a background return. A Wi-Fi switch that kills the socket between pings is caught this way.
+  it('reconnects after a regular scheduled ping gets no pong, not only one sent on return', () => {
+    const { client, sockets, last } = setup();
+    client.start();
+    last().open();
+    // Answer the opening ping, so only the next, regularly scheduled one is left unanswered.
+    last().receive({ ...envBase, type: 'pong', seq: 0, ts: '2026-09-23T18:00:00Z', data: { server_time: '2026-09-23T18:00:00Z' } });
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    expect(last().types()).toEqual(['subscribe', 'ping', 'ping']);
+    vi.advanceTimersByTime(PONG_TIMEOUT_MS - 1);
+    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(2);
+  });
+
+  // tech.md §9 v12 (T10): a socket that answers nothing at all for 45 s reconnects even if nothing
+  // ever told it the socket was dead, such as a background tab throttling the ping timer itself.
+  it('reconnects after 45 seconds of total silence even if no ping ever went unanswered', () => {
+    const { client, sockets, last } = setup();
+    client.start();
+    const socket = last();
+    socket.open();
+    // Answer the opening ping so its pong timer clears normally; this also resets the idle clock.
+    socket.receive({ ...envBase, type: 'pong', seq: 0, ts: '2026-09-23T18:00:00Z', data: { server_time: '2026-09-23T18:00:00Z' } });
+    // Now the socket stops working without ever firing onclose: every later ping's send() fails,
+    // so no new pong timer is ever armed, and the idle watchdog is the only thing left watching.
+    socket.readyState = 0;
+
+    vi.advanceTimersByTime(IDLE_TIMEOUT_MS - 1);
+    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(2);
   });
 
   it('ignores visibility changes to hidden', () => {
@@ -243,7 +280,7 @@ describe('WsClient', () => {
     last().open();
     doc.visibilityState = 'hidden';
     doc.fire('visibilitychange');
-    expect(last().types()).toEqual(['subscribe']);
+    expect(last().types()).toEqual(['subscribe', 'ping']);
     expect(sockets).toHaveLength(1);
   });
 
@@ -282,7 +319,7 @@ describe('WsClient', () => {
     last().open();
     client.resubscribe();
     client.sendEcho({ text: 'ping' });
-    expect(last().sent.slice(1)).toEqual([
+    expect(last().sent.slice(2)).toEqual([
       { v: 1, type: 'subscribe', data: { hall_id: 'h' } },
       { v: 1, type: 'echo', data: { payload: { text: 'ping' } } },
     ]);
