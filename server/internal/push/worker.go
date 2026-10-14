@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,9 +17,13 @@ import (
 	"shisha/server/internal/store"
 )
 
-// batchSize bounds one tick: sends happen inside the claiming transaction, so a small batch keeps the
-// row locks short even when a push service is slow.
+// batchSize bounds one claim.
 const batchSize = 20
+
+// claimLease is how long a claimed delivery is unavailable to another claim (tech.md §7 v12, T12):
+// comfortably longer than sendTimeout, so a send in flight is never re-claimed while it is still
+// genuinely running, short enough that a crashed worker's batch self-heals soon after.
+const claimLease = 30 * time.Second
 
 // errEventNotDue is stored in push_deliveries.error for a delivery whose task was settled before sending.
 const errEventNotDue = "event_not_due"
@@ -30,20 +35,24 @@ type WorkerConfig struct {
 	Clock  func() time.Time
 	Tick   time.Duration
 	Logger *slog.Logger
+	// Workers is the size of the concurrent send pool (tech.md §7 v12, T12, PUSH_WORKERS). Below 1 it
+	// falls back to 1: a serial worker is still correct, just the pre-T12 behavior.
+	Workers int
 }
 
-// Worker sends queued deliveries every PUSH_TICK (tech.md §7). A 429, a 5xx or no answer keeps the
-// delivery queued for a retry after 5, 15 and 45 seconds (tech.md §7 v7).
+// Worker sends queued deliveries every PUSH_TICK, or as soon as Wake is called (tech.md §7 v12). A
+// 429, a 5xx or no answer keeps the delivery queued for a retry after 5, 15 and 45 seconds (v7).
 type Worker struct {
 	cfg WorkerConfig
 	// lastTick is the unix nano of the last tick that completed without error, empty ticks
 	// included. It starts at construction time, as scheduler.Scheduler's does, for the same reason
 	// (tech.md §8 v11).
 	lastTick atomic.Int64
+	wake     chan struct{}
 }
 
 func NewWorker(cfg WorkerConfig) *Worker {
-	w := &Worker{cfg: cfg}
+	w := &Worker{cfg: cfg, wake: make(chan struct{}, 1)}
 	w.lastTick.Store(cfg.Clock().UnixNano())
 	return w
 }
@@ -53,9 +62,14 @@ func (w *Worker) Age(now time.Time) time.Duration {
 	return now.Sub(time.Unix(0, w.lastTick.Load()))
 }
 
-// TickResult counts what one tick did. Retried counts deliveries left queued for a later retry.
-type TickResult struct {
-	Sent, Retried, Failed, Expired, Skipped int
+// Wake asks for a tick now instead of waiting for PUSH_TICK (tech.md §7 v12, T12): the scheduler
+// calls it after its own tick commits, so a freshly queued push does not wait out a whole PUSH_TICK.
+// Non-blocking: a wake already pending coalesces with this one, so a slow worker is never blocked by it.
+func (w *Worker) Wake() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -66,47 +80,115 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			now := w.cfg.Clock()
-			res, err := w.Tick(ctx, now)
-			if err != nil {
-				w.cfg.Logger.Error("push tick failed", "err", err)
-				continue
-			}
-			w.lastTick.Store(now.UnixNano())
-			if res != (TickResult{}) {
-				w.cfg.Logger.Info("push tick", "sent", res.Sent, "retried", res.Retried, "failed", res.Failed, "expired", res.Expired, "skipped", res.Skipped)
-			}
+			w.runTick(ctx)
+		case <-w.wake:
+			w.runTick(ctx)
 		}
 	}
 }
 
-// Tick sends one batch. A delivery leaves the queued state in the same transaction that sent it,
-// so a second tick never sends it again.
-func (w *Worker) Tick(ctx context.Context, now time.Time) (TickResult, error) {
-	var res TickResult
-	err := store.WithTx(ctx, w.cfg.Pool, func(tx pgx.Tx) error {
-		batch, err := w.cfg.Repo.ClaimQueued(ctx, tx, now, batchSize)
-		if err != nil {
-			return err
-		}
-		for _, d := range batch {
-			if err := w.deliver(ctx, tx, d, now, &res); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+func (w *Worker) runTick(ctx context.Context) {
+	now := w.cfg.Clock()
+	res, err := w.Tick(ctx, now)
 	if err != nil {
-		return TickResult{}, fmt.Errorf("push tick: %w", err)
+		w.cfg.Logger.Error("push tick failed", "err", err)
+		return
 	}
-	return res, nil
+	w.lastTick.Store(now.UnixNano())
+	if res != (TickResult{}) {
+		w.cfg.Logger.Info("push tick", "sent", res.Sent, "retried", res.Retried, "failed", res.Failed, "expired", res.Expired, "skipped", res.Skipped)
+	}
 }
 
-func (w *Worker) deliver(ctx context.Context, tx pgx.Tx, d Delivery, now time.Time, res *TickResult) error {
+// TickResult counts what one tick did. Retried counts deliveries left queued for a later retry.
+type TickResult struct {
+	Sent, Retried, Failed, Expired, Skipped int
+}
+
+func (r *TickResult) add(o TickResult) {
+	r.Sent += o.Sent
+	r.Retried += o.Retried
+	r.Failed += o.Failed
+	r.Expired += o.Expired
+	r.Skipped += o.Skipped
+}
+
+// Tick claims and sends batches until the queue is empty (tech.md §7 v12, T12). Each batch is leased
+// by a short transaction and sent outside it, concurrently, so a slow or silent endpoint delays only
+// its own delivery, not the rest of the batch or the next claim.
+func (w *Worker) Tick(ctx context.Context, now time.Time) (TickResult, error) {
+	var total TickResult
+	for {
+		var batch []Delivery
+		err := store.WithTx(ctx, w.cfg.Pool, func(tx pgx.Tx) error {
+			var err error
+			batch, err = w.cfg.Repo.ClaimQueued(ctx, tx, now, batchSize, claimLease)
+			return err
+		})
+		if err != nil {
+			return total, fmt.Errorf("push tick: %w", err)
+		}
+		if len(batch) == 0 {
+			return total, nil
+		}
+		total.add(w.sendBatch(ctx, batch, now))
+	}
+}
+
+// sendBatch sends every delivery of the batch through a pool of w.cfg.Workers goroutines and waits
+// for all of them, so Tick's caller still sees one batch as one unit of work.
+func (w *Worker) sendBatch(ctx context.Context, batch []Delivery, now time.Time) TickResult {
+	workers := w.cfg.Workers
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(batch) {
+		workers = len(batch)
+	}
+
+	jobs := make(chan Delivery)
+	results := make(chan TickResult, len(batch))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for d := range jobs {
+				results <- w.deliver(ctx, d, now)
+			}
+		}()
+	}
+	go func() {
+		for _, d := range batch {
+			jobs <- d
+		}
+		close(jobs)
+	}()
+	wg.Wait()
+	close(results)
+
+	var total TickResult
+	for r := range results {
+		total.add(r)
+	}
+	return total
+}
+
+// deliver sends one delivery and records its outcome against the pool directly: each record is a
+// single statement, so no transaction is held across the network call.
+func (w *Worker) deliver(ctx context.Context, d Delivery, now time.Time) TickResult {
+	var res TickResult
+	if err := w.deliverAndRecord(ctx, d, now, &res); err != nil {
+		w.cfg.Logger.Error("push delivery failed", "delivery_id", d.ID, "err", err)
+	}
+	return res
+}
+
+func (w *Worker) deliverAndRecord(ctx context.Context, d Delivery, now time.Time, res *TickResult) error {
 	// Confirmed, missed or finished before the worker got to it: a late push would only mislead.
 	if d.EventState != domain.EventDue || d.HookahState == domain.HookahFinished {
 		res.Skipped++
-		return w.cfg.Repo.Mark(ctx, tx, d.ID, StatusFailed, 0, errEventNotDue, now)
+		return w.cfg.Repo.Mark(ctx, w.cfg.Pool, d.ID, StatusFailed, 0, errEventNotDue, now)
 	}
 
 	result, sendErr := w.cfg.Sender.Send(ctx, d.Sub, PayloadFor(d))
@@ -114,7 +196,7 @@ func (w *Worker) deliver(ctx context.Context, tx pgx.Tx, d Delivery, now time.Ti
 		// Our bug, not the push service's: sending the same payload again cannot help.
 		w.cfg.Logger.Error("push payload rejected", "delivery_id", d.ID, "err", sendErr)
 		res.Failed++
-		return w.cfg.Repo.Mark(ctx, tx, d.ID, StatusFailed, 0, sendErr.Error(), now)
+		return w.cfg.Repo.Mark(ctx, w.cfg.Pool, d.ID, StatusFailed, 0, sendErr.Error(), now)
 	}
 	errText := ""
 	if sendErr != nil {
@@ -127,19 +209,19 @@ func (w *Worker) deliver(ctx context.Context, tx pgx.Tx, d Delivery, now time.Ti
 	switch out.Status {
 	case domain.DeliverySent:
 		res.Sent++
-		return w.cfg.Repo.Mark(ctx, tx, d.ID, StatusSent, result.HTTPStatus, "", now)
+		return w.cfg.Repo.Mark(ctx, w.cfg.Pool, d.ID, StatusSent, result.HTTPStatus, "", now)
 	case domain.DeliveryQueued:
 		res.Retried++
-		return w.cfg.Repo.Retry(ctx, tx, d.ID, now.Add(out.RetryIn), result.HTTPStatus, errText)
+		return w.cfg.Repo.Retry(ctx, w.cfg.Pool, d.ID, now.Add(out.RetryIn), result.HTTPStatus, errText)
 	case domain.DeliveryExpired:
 		res.Expired++
-		if err := w.cfg.Repo.Mark(ctx, tx, d.ID, StatusExpired, result.HTTPStatus, "", now); err != nil {
+		if err := w.cfg.Repo.Mark(ctx, w.cfg.Pool, d.ID, StatusExpired, result.HTTPStatus, "", now); err != nil {
 			return err
 		}
-		return w.cfg.Repo.ExpireSubscription(ctx, tx, d.SubID, now)
+		return w.cfg.Repo.ExpireSubscription(ctx, w.cfg.Pool, d.SubID, now)
 	default:
 		res.Failed++
-		return w.cfg.Repo.Mark(ctx, tx, d.ID, StatusFailed, result.HTTPStatus, errText, now)
+		return w.cfg.Repo.Mark(ctx, w.cfg.Pool, d.ID, StatusFailed, result.HTTPStatus, errText, now)
 	}
 }
 

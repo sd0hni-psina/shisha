@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -308,6 +309,81 @@ func TestWorkerDoesNotPushASettledTask(t *testing.T) {
 	require.Equal(t, push.TickResult{Skipped: 3}, got)
 	require.Empty(t, fake.Sent())
 	require.Equal(t, map[string]string{endpoint1: "failed", endpoint2: "failed", endpoint3: "failed"}, statuses(ctx, t, pool, ev.EventID))
+}
+
+// delayedSender blocks every send to one endpoint for a fixed delay and records when each send
+// actually finished, so a test can tell whether sends ran one after another or at once.
+type delayedSender struct {
+	inner        push.Sender
+	slowEndpoint string
+	delay        time.Duration
+
+	mu       sync.Mutex
+	finished map[string]time.Time
+}
+
+func (d *delayedSender) Send(ctx context.Context, sub push.Subscription, p push.Payload) (push.Result, error) {
+	if sub.Endpoint == d.slowEndpoint {
+		time.Sleep(d.delay)
+	}
+	res, err := d.inner.Send(ctx, sub, p)
+	d.mu.Lock()
+	if d.finished == nil {
+		d.finished = map[string]time.Time{}
+	}
+	d.finished[sub.Endpoint] = time.Now()
+	d.mu.Unlock()
+	return res, err
+}
+
+// tech.md §7 v12, T12: a slow or silent endpoint must delay only its own delivery, not the rest of
+// the batch. endpoint1 is held for 200ms; endpoint2 and endpoint3 must finish well before that.
+func TestSlowEndpointDoesNotDelaySiblingDeliveries(t *testing.T) {
+	ctx := t.Context()
+	pool, res, ev := dueEvent(t)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	require.NoError(t, err)
+
+	const delay = 200 * time.Millisecond
+	sender := &delayedSender{inner: push.NewFakeSender(slog.New(slog.DiscardHandler)), slowEndpoint: endpoint1, delay: delay}
+	w := push.NewWorker(push.WorkerConfig{
+		Pool: pool, Repo: push.NewRepository(), Sender: sender,
+		Clock: func() time.Time { return seedNow }, Tick: time.Second, Logger: slog.New(slog.DiscardHandler), Workers: 3,
+	})
+
+	started := time.Now()
+	got, err := w.Tick(ctx, seedNow)
+	require.NoError(t, err)
+	require.Equal(t, push.TickResult{Sent: 3}, got)
+
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	require.Less(t, sender.finished[endpoint2].Sub(started), delay, "endpoint2 must not wait behind the slow endpoint1")
+	require.Less(t, sender.finished[endpoint3].Sub(started), delay, "endpoint3 must not wait behind the slow endpoint1")
+	require.GreaterOrEqual(t, sender.finished[endpoint1].Sub(started), delay)
+}
+
+// tech.md §7 v12, T12: the scheduler wakes the worker instead of it waiting out a whole PUSH_TICK.
+func TestWakeRunsATickWithoutWaitingForTheTicker(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pool, res, ev := dueEvent(t)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	require.NoError(t, err)
+	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
+	w := push.NewWorker(push.WorkerConfig{
+		Pool: pool, Repo: push.NewRepository(), Sender: fake,
+		Clock: func() time.Time { return seedNow }, Tick: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	w.Wake()
+
+	require.Eventually(t, func() bool { return len(fake.Sent()) == 3 }, time.Second, 5*time.Millisecond,
+		"a tick ran right after Wake, not after the hour-long PUSH_TICK")
+	cancel()
+	<-done
 }
 
 func TestVapidKeyIsPublic(t *testing.T) {

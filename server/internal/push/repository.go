@@ -63,9 +63,45 @@ type Delivery struct {
 	ObjectKind  domain.ObjectKind
 }
 
-// ClaimQueued locks up to limit queued deliveries whose retry time has come, oldest first; a parallel
-// worker skips them.
-func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, now time.Time, limit int) ([]Delivery, error) {
+// ClaimQueued leases up to limit queued deliveries whose retry time has come, oldest first, by
+// moving their retry_at to now+lease and committing at once (tech.md §7 v12, T12): the row lock
+// from `for update skip locked` lasts only this short transaction, not the network call that sends
+// the push. A parallel worker, or this same worker's next claim, skips a leased row until it expires
+// or Mark/Retry overwrites retry_at with the real outcome.
+func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, now time.Time, limit int, lease time.Duration) ([]Delivery, error) {
+	leaseRows, err := q.Query(ctx, `
+		with candidates as (
+			select id from push_deliveries
+			where status = 'queued' and (retry_at is null or retry_at <= $2)
+			order by created_at, id
+			for update skip locked
+			limit $1
+		)
+		update push_deliveries d set retry_at = $3
+		from candidates c
+		where d.id = c.id
+		returning d.id`, limit, now, now.Add(lease))
+	if err != nil {
+		return nil, fmt.Errorf("lease queued pushes: %w", err)
+	}
+	var ids []string
+	for leaseRows.Next() {
+		var id string
+		if err := leaseRows.Scan(&id); err != nil {
+			leaseRows.Close()
+			return nil, fmt.Errorf("scan leased delivery id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	leaseErr := leaseRows.Err()
+	leaseRows.Close()
+	if leaseErr != nil {
+		return nil, fmt.Errorf("lease queued pushes: %w", leaseErr)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
 	rows, err := q.Query(ctx, `
 		select d.id, d.attempt, d.retries, ps.id, ps.endpoint, ps.p256dh, ps.auth,
 		       e.id, e.state, e.kind, e.title, e.due_at,
@@ -75,12 +111,9 @@ func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, now time.
 		join service_events e on e.id = d.service_event_id
 		join hookahs h on h.id = e.hookah_id
 		join tables t on t.id = h.table_id
-		where d.status = 'queued' and (d.retry_at is null or d.retry_at <= $2)
-		order by d.created_at, d.id
-		for update of d skip locked
-		limit $1`, limit, now)
+		where d.id = any($1)`, ids)
 	if err != nil {
-		return nil, fmt.Errorf("claim queued pushes: %w", err)
+		return nil, fmt.Errorf("read leased pushes: %w", err)
 	}
 	defer rows.Close()
 	var out []Delivery
@@ -94,7 +127,7 @@ func (r *Repository) ClaimQueued(ctx context.Context, q store.Querier, now time.
 		out = append(out, d)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("claim queued pushes: %w", err)
+		return nil, fmt.Errorf("read leased pushes: %w", err)
 	}
 	return out, nil
 }

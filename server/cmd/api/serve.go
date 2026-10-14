@@ -158,13 +158,13 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		}),
 	}
 
-	sched := scheduler.New(scheduler.Config{
-		Pool: pool, Hookahs: hookahRepo, Push: pushRepo, Bus: hub,
-		Clock: time.Now, Tick: a.cfg.SchedulerTick, Logger: a.logger, Writes: hookahWrites,
-	})
 	worker := push.NewWorker(push.WorkerConfig{
 		Pool: pool, Repo: pushRepo, Sender: newSender(a),
-		Clock: time.Now, Tick: a.cfg.PushTick, Logger: a.logger,
+		Clock: time.Now, Tick: a.cfg.PushTick, Logger: a.logger, Workers: a.cfg.PushWorkers,
+	})
+	sched := scheduler.New(scheduler.Config{
+		Pool: pool, Hookahs: hookahRepo, Push: pushRepo, Bus: hub,
+		Clock: time.Now, Tick: a.cfg.SchedulerTick, Logger: a.logger, Writes: hookahWrites, WakePush: worker.Wake,
 	})
 	cleaner := cleanup.New(cleanup.Config{
 		Pool: pool, Repo: cleanup.NewRepository(),

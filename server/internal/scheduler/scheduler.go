@@ -48,6 +48,9 @@ type Config struct {
 	// Writes is the lock the hookah service holds for its writes: each step keeps it from the transaction
 	// to the publish, so the room gets events in commit order (tech.md §7 v6).
 	Writes *sync.Mutex
+	// WakePush asks the push worker to run now instead of waiting out PUSH_TICK (tech.md §7 v12, T12),
+	// called after a tick that actually queued something. Optional: nil skips the wake.
+	WakePush func()
 }
 
 type Scheduler struct {
@@ -103,6 +106,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			s.lastTick.Store(now.UnixNano())
 			// Logged on every tick, empty ones included (slice 0 checklist): the log shows the loop is alive.
 			s.cfg.Logger.Debug("scheduler tick", "due", res.Due, "missed", res.Missed, "expired", res.Expired, "repeated", res.Repeated, "queued_pushes", res.Queued)
+			if res.Queued > 0 && s.cfg.WakePush != nil {
+				s.cfg.WakePush()
+			}
 		}
 	}
 }
