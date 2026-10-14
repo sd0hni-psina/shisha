@@ -39,6 +39,7 @@ type Config struct {
 	CookieDomain    string
 	SchedulerTick   time.Duration
 	PushTick        time.Duration
+	CleanupTick     time.Duration
 	PushProvider    string
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
@@ -71,6 +72,7 @@ var devDefaults = map[string]string{ //nolint:gosec // local development credent
 	"COOKIE_DOMAIN":  "localhost",
 	"SCHEDULER_TICK": "1s",
 	"PUSH_TICK":      "5s",
+	"CLEANUP_TICK":   "24h",
 	"PUSH_PROVIDER":  PushFake,
 	"VAPID_SUBJECT":  "mailto:admin@example.kz",
 	"LOG_LEVEL":      "debug",
@@ -79,6 +81,13 @@ var devDefaults = map[string]string{ //nolint:gosec // local development credent
 
 // requiredInProd get no defaults in production: a silent localhost default there is worse than a crash.
 var requiredInProd = []string{"PUBLIC_ORIGIN", "DATABASE_URL", "JWT_SECRET", "COOKIE_DOMAIN"}
+
+// prodDefaults override devDefaults in production for keys that are not required but should not
+// silently inherit a development value there (tech.md §15, T32 of docs/audit-v1.md): an unset
+// LOG_LEVEL in prod should not run at the dev-only debug verbosity.
+var prodDefaults = map[string]string{
+	"LOG_LEVEL": "info",
+}
 
 // Load reads the configuration and reports every problem at once.
 func Load(getenv func(string) string) (Config, error) {
@@ -94,10 +103,18 @@ func Load(getenv func(string) string) (Config, error) {
 
 	get := func(key string) string {
 		v := strings.TrimSpace(getenv(key))
-		if v == "" && (!prod || !contains(requiredInProd, key)) {
-			return devDefaults[key]
+		if v != "" {
+			return v
 		}
-		return v
+		if prod {
+			if contains(requiredInProd, key) {
+				return ""
+			}
+			if d, ok := prodDefaults[key]; ok {
+				return d
+			}
+		}
+		return devDefaults[key]
 	}
 	duration := func(key string) time.Duration {
 		raw := get(key)
@@ -120,6 +137,7 @@ func Load(getenv func(string) string) (Config, error) {
 		CookieDomain:    get("COOKIE_DOMAIN"),
 		SchedulerTick:   duration("SCHEDULER_TICK"),
 		PushTick:        duration("PUSH_TICK"),
+		CleanupTick:     duration("CLEANUP_TICK"),
 		PushProvider:    get("PUSH_PROVIDER"),
 		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY"),
 		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY"),

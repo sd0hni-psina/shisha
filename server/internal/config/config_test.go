@@ -47,6 +47,7 @@ func TestLoadDefaultsForDevelopment(t *testing.T) {
 	require.Equal(t, 2160*time.Hour, cfg.RefreshTTL)
 	require.Equal(t, time.Second, cfg.SchedulerTick)
 	require.Equal(t, 5*time.Second, cfg.PushTick)
+	require.Equal(t, 24*time.Hour, cfg.CleanupTick)
 	require.Equal(t, config.PushFake, cfg.PushProvider)
 	require.Equal(t, slog.LevelDebug, cfg.LogLevel)
 	require.Contains(t, cfg.DatabaseURL, "localhost:5432/hookah")
@@ -164,6 +165,18 @@ func TestProductionDoesNotFallBackToDevelopmentDefaults(t *testing.T) {
 	require.Equal(t, "https://timer.example.kz", cfg.PublicOrigin)
 	require.Equal(t, "postgres://u:p@db:5432/hookah", cfg.DatabaseURL)
 	require.True(t, cfg.IsProd())
+}
+
+// tech.md §15, T32 of docs/audit-v1.md: an unset LOG_LEVEL must not run prod at debug verbosity,
+// but an explicit value, even the dev default, is still honored.
+func TestLogLevelDefaultsToInfoInProduction(t *testing.T) {
+	cfg, err := config.Load(env(validProd()))
+	require.NoError(t, err)
+	require.Equal(t, slog.LevelInfo, cfg.LogLevel)
+
+	cfg, err = config.Load(env(with(validProd(), "LOG_LEVEL", "debug")))
+	require.NoError(t, err)
+	require.Equal(t, slog.LevelDebug, cfg.LogLevel, "an explicit choice is still respected")
 }
 
 // tech.md §8 v4: hk_rt is Secure in production and behind https, plain on a local http origin.

@@ -1,0 +1,107 @@
+# Deploy main to the staging instance on every merge, so slice 6 and the slices after it run
+# somewhere real before release v2 ever reaches a venue (tech.md §19). Staging holds no shift, so
+# unlike deploy.yml this one needs no manual trigger and no shift-hours discipline.
+#
+# Repository settings it needs:
+#   secrets STAGING_HOST, STAGING_USER, STAGING_SSH_KEY (private key), STAGING_KNOWN_HOSTS
+#           (output of ssh-keyscan)
+#   variables STAGING_PUBLIC_ORIGIN (https://…), STAGING_DEPLOY_PATH (optional, default /opt/shisha)
+#
+# A bad deploy rolls back with rollback.yml -f target=staging (tech.md §14 v11).
+name: deploy-staging
+
+on:
+  push:
+    branches: [main]
+  # Lets a slice branch be deployed for a one-off check before it merges, e.g. with
+  # `gh workflow run deploy-staging.yml --ref <branch>`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Belt and suspenders: the branch filter above already keeps this off every other ref.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_PATH: ${{ vars.STAGING_DEPLOY_PATH || '/opt/shisha' }}
+      PUBLIC_ORIGIN: ${{ vars.STAGING_PUBLIC_ORIGIN }}
+      VPS_HOST: ${{ secrets.STAGING_HOST }}
+      VPS_USER: ${{ secrets.STAGING_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: build the PWA
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          tar -C . -czf ../web-dist.tar.gz dist
+
+      - name: build the API image
+        run: |
+          docker build -t shisha-api:latest -t "shisha-api:${GITHUB_SHA}" server
+          docker save shisha-api:latest | gzip > api-image.tar.gz
+
+      - name: configure ssh
+        env:
+          VPS_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: upload the release
+        run: |
+          # DEPLOY_PATH is the runner's value on purpose; the VPS has no such variable.
+          # shellcheck disable=SC2029
+          ssh "$VPS_USER@$VPS_HOST" "mkdir -p '$DEPLOY_PATH/releases'"
+          scp api-image.tar.gz web-dist.tar.gz docker-compose.yml Caddyfile "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/releases/"
+
+      - name: migrate and switch on the VPS
+        run: |
+          # shellcheck disable=SC2029
+          ssh "$VPS_USER@$VPS_HOST" "DEPLOY_PATH='$DEPLOY_PATH' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$DEPLOY_PATH"
+          # The .env with APP_ENV=prod is made by hand once (README); without it the app would start with dev defaults.
+          test -f .env || { echo "missing $DEPLOY_PATH/.env, see README"; exit 1; }
+          mv releases/docker-compose.yml .
+          cp releases/Caddyfile Caddyfile
+          docker tag shisha-api:latest shisha-api:prev 2>/dev/null || true
+          gunzip -c releases/api-image.tar.gz | docker load
+          docker compose up -d --wait postgres
+          mkdir -p backups
+          docker compose exec -T postgres pg_dump -U hookah -Fc hookah > "backups/pre-migrate-$(date +%s).dump" </dev/null
+          ls -1t backups/pre-migrate-*.dump 2>/dev/null | tail -n +11 | xargs -r rm --
+          docker compose run --rm --no-deps -T api migrate </dev/null
+          mkdir -p web
+          rm -rf web/dist.new
+          mkdir web/dist.new
+          tar -xzf releases/web-dist.tar.gz -C web/dist.new --strip-components=1
+          rm -rf web/dist.old
+          if [ -d web/dist ]; then mv web/dist web/dist.old; fi
+          mv web/dist.new web/dist
+          docker compose --profile vps up -d --no-build --remove-orphans </dev/null
+          docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          rm -f releases/api-image.tar.gz releases/web-dist.tar.gz
+          docker image prune -f </dev/null
+          REMOTE
+
+      - name: wait for /healthz
+        run: |
+          test -n "$PUBLIC_ORIGIN" || { echo "set the STAGING_PUBLIC_ORIGIN variable"; exit 1; }
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$PUBLIC_ORIGIN/healthz"

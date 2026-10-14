@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -42,9 +43,22 @@ type Config struct {
 
 type Scheduler struct {
 	cfg Config
+	// lastTick is the unix nano of the last tick that completed without error, empty ticks
+	// included. It starts at construction time so /healthz (tech.md §8 v11) does not see a false
+	// "never ticked" in the moment before the first real one.
+	lastTick atomic.Int64
 }
 
-func New(cfg Config) *Scheduler { return &Scheduler{cfg: cfg} }
+func New(cfg Config) *Scheduler {
+	s := &Scheduler{cfg: cfg}
+	s.lastTick.Store(cfg.Clock().UnixNano())
+	return s
+}
+
+// Age implements httpx.Heartbeat: how long it has been since the last tick completed.
+func (s *Scheduler) Age(now time.Time) time.Duration {
+	return now.Sub(time.Unix(0, s.lastTick.Load()))
+}
 
 // TickResult counts what one tick changed. Repeated counts push rounds after the first.
 type TickResult struct {
@@ -65,11 +79,13 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			res, err := s.Tick(ctx, s.cfg.Clock())
+			now := s.cfg.Clock()
+			res, err := s.Tick(ctx, now)
 			if err != nil {
 				s.cfg.Logger.Error("scheduler tick failed", "err", err)
 				continue
 			}
+			s.lastTick.Store(now.UnixNano())
 			// Logged on every tick, empty ones included (slice 0 checklist): the log shows the loop is alive.
 			s.cfg.Logger.Debug("scheduler tick", "due", res.Due, "missed", res.Missed, "expired", res.Expired, "repeated", res.Repeated, "queued_pushes", res.Queued)
 		}

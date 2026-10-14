@@ -15,6 +15,7 @@ import (
 
 	"shisha/server/internal/account"
 	"shisha/server/internal/auth"
+	"shisha/server/internal/cleanup"
 	"shisha/server/internal/config"
 	"shisha/server/internal/hookah"
 	"shisha/server/internal/httpx"
@@ -153,6 +154,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 			Logger:         a.logger,
 			AllowedOrigins: originHosts(a.cfg.PublicOrigin),
 			AnyOrigin:      !a.cfg.IsProd(),
+			EchoDisabled:   a.cfg.IsProd(),
 		}),
 	}
 
@@ -164,9 +166,14 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Pool: pool, Repo: pushRepo, Sender: newSender(a),
 		Clock: time.Now, Tick: a.cfg.PushTick, Logger: a.logger,
 	})
+	cleaner := cleanup.New(cleanup.Config{
+		Pool: pool, Repo: cleanup.NewRepository(),
+		Clock: time.Now, Tick: a.cfg.CleanupTick, RefreshTTL: a.cfg.RefreshTTL, Logger: a.logger,
+	})
 	runners := []runner{
 		{name: "scheduler", run: sched.Run},
 		{name: "push worker", run: worker.Run},
+		{name: "cleanup", run: cleaner.Run},
 	}
 
 	return httpx.NewRouter(httpx.RouterConfig{
@@ -174,6 +181,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Pinger:     pool,
 		Registrars: registrars,
 		Proxy:      httpx.NewProxyTrust(a.cfg.TrustedProxy, net.DefaultResolver.LookupNetIP, time.Now),
+		Heartbeats: map[string]httpx.Heartbeat{"scheduler": sched, "push": worker},
 	}), runners
 }
 

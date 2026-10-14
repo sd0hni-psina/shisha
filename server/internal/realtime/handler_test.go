@@ -54,11 +54,18 @@ func startServer(t *testing.T, pingTimeout time.Duration) wsServer {
 
 func startServerWith(t *testing.T, pingTimeout time.Duration, staff auth.Members) wsServer {
 	t.Helper()
+	return startServerConfigured(t, pingTimeout, staff, nil)
+}
+
+// startServerConfigured is startServerWith plus a hook to override HandlerConfig fields that most
+// tests leave at their default, such as EchoDisabled.
+func startServerConfigured(t *testing.T, pingTimeout time.Duration, staff auth.Members, configure func(*realtime.HandlerConfig)) wsServer {
+	t.Helper()
 	clock := func() time.Time { return time.Now().UTC() }
 	logger := slog.New(slog.DiscardHandler)
 	issuer := auth.NewIssuer(testSecret, time.Hour)
 	hub := realtime.NewHub(clock, logger)
-	h := realtime.NewHandler(realtime.HandlerConfig{
+	cfg := realtime.HandlerConfig{
 		Hub:         hub,
 		Issuer:      issuer,
 		Snapshotter: hallsSnap{},
@@ -67,7 +74,11 @@ func startServerWith(t *testing.T, pingTimeout time.Duration, staff auth.Members
 		Logger:      logger,
 		AnyOrigin:   true,
 		PingTimeout: pingTimeout,
-	})
+	}
+	if configure != nil {
+		configure(&cfg)
+	}
+	h := realtime.NewHandler(cfg)
 	srv := httptest.NewServer(httpx.NewRouter(httpx.RouterConfig{Logger: logger, Pinger: okPinger{}, Registrars: []httpx.Registrar{h}}))
 	t.Cleanup(srv.Close)
 	return wsServer{url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/ws", issuer: issuer, hub: hub}
@@ -253,6 +264,29 @@ func TestSilentConnectionIsClosed(t *testing.T) {
 	_, _, err := conn.Read(ctx)
 	require.Error(t, err)
 	require.Equal(t, websocket.StatusPolicyViolation, websocket.CloseStatus(err))
+}
+
+// tech.md §9 v11, T4 of docs/audit-v1.md: a connection that floods the server gets cut off instead
+// of filling its own outbound buffer or spamming the room it lands in.
+func TestFloodOfMessagesClosesTheConnection(t *testing.T) {
+	s := startServer(t, time.Minute)
+	conn := s.dial(t, "s1")
+	for i := 0; i < realtime.FloodLimit; i++ {
+		send(t, conn, realtime.TypePing, realtime.PingData{})
+		require.Equal(t, realtime.TypePong, read(t, conn).Type)
+	}
+	// One more within the window trips the limit; the server closes instead of answering.
+	send(t, conn, realtime.TypePing, realtime.PingData{})
+	require.Equal(t, websocket.StatusPolicyViolation, closedWith(t, conn))
+}
+
+func TestEchoIsUnknownWhenDisabled(t *testing.T) {
+	s := startServerConfigured(t, time.Minute, namesDir{}, func(cfg *realtime.HandlerConfig) { cfg.EchoDisabled = true })
+	conn := s.dial(t, "s1")
+	send(t, conn, realtime.TypeSubscribe, realtime.SubscribeData{HallID: hallA})
+	require.Equal(t, realtime.TypeStateSnapshot, read(t, conn).Type)
+	send(t, conn, realtime.TypeEcho, map[string]any{"payload": "hi"})
+	require.Equal(t, "validation_failed", errorCode(t, read(t, conn)))
 }
 
 func TestPingsKeepTheConnectionOpen(t *testing.T) {

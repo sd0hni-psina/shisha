@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -114,6 +115,58 @@ func TestHealthz(t *testing.T) {
 	})
 	t.Run("answers internal when the database is down", func(t *testing.T) {
 		rec := serve(t, newRouter(fakePinger{err: errors.New("connection refused")}), http.MethodGet, "/healthz", nil)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, "internal", decodeError(t, rec).Error.Code)
+	})
+}
+
+type fakeHeartbeat time.Duration
+
+func (f fakeHeartbeat) Age(time.Time) time.Duration { return time.Duration(f) }
+
+// tech.md §8 v11, T28 of docs/audit-v1.md: /healthz turns 503 when a background loop falls behind.
+func TestHealthzDegradesOnAStaleHeartbeat(t *testing.T) {
+	fixedNow := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+	router := func(heartbeats map[string]httpx.Heartbeat) http.Handler {
+		return httpx.NewRouter(httpx.RouterConfig{
+			Logger:     slog.New(slog.DiscardHandler),
+			Pinger:     fakePinger{},
+			Now:        func() time.Time { return fixedNow },
+			Heartbeats: heartbeats,
+		})
+	}
+
+	t.Run("fresh heartbeats answer ok", func(t *testing.T) {
+		rec := serve(t, router(map[string]httpx.Heartbeat{
+			"scheduler": fakeHeartbeat(2 * time.Second),
+			"push":      fakeHeartbeat(0),
+		}), http.MethodGet, "/healthz", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
+	})
+
+	t.Run("one stale heartbeat degrades, the fresh one still reports ok", func(t *testing.T) {
+		rec := serve(t, router(map[string]httpx.Heartbeat{
+			"scheduler": fakeHeartbeat(11 * time.Second),
+			"push":      fakeHeartbeat(time.Second),
+		}), http.MethodGet, "/healthz", nil)
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		require.JSONEq(t, `{"status":"degraded","checks":{"db":"ok","scheduler":"stale","push":"ok"}}`, rec.Body.String())
+	})
+
+	t.Run("a heartbeat exactly at the threshold is still fresh", func(t *testing.T) {
+		rec := serve(t, router(map[string]httpx.Heartbeat{"scheduler": fakeHeartbeat(10 * time.Second)}), http.MethodGet, "/healthz", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+	})
+
+	t.Run("a down database still wins over heartbeats", func(t *testing.T) {
+		h := httpx.NewRouter(httpx.RouterConfig{
+			Logger:     slog.New(slog.DiscardHandler),
+			Pinger:     fakePinger{err: errors.New("connection refused")},
+			Now:        func() time.Time { return fixedNow },
+			Heartbeats: map[string]httpx.Heartbeat{"scheduler": fakeHeartbeat(time.Hour)},
+		})
+		rec := serve(t, h, http.MethodGet, "/healthz", nil)
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 		require.Equal(t, "internal", decodeError(t, rec).Error.Code)
 	})

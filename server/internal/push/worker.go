@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,9 +36,22 @@ type WorkerConfig struct {
 // delivery queued for a retry after 5, 15 and 45 seconds (tech.md §7 v7).
 type Worker struct {
 	cfg WorkerConfig
+	// lastTick is the unix nano of the last tick that completed without error, empty ticks
+	// included. It starts at construction time, as scheduler.Scheduler's does, for the same reason
+	// (tech.md §8 v11).
+	lastTick atomic.Int64
 }
 
-func NewWorker(cfg WorkerConfig) *Worker { return &Worker{cfg: cfg} }
+func NewWorker(cfg WorkerConfig) *Worker {
+	w := &Worker{cfg: cfg}
+	w.lastTick.Store(cfg.Clock().UnixNano())
+	return w
+}
+
+// Age implements httpx.Heartbeat: how long it has been since the last tick completed.
+func (w *Worker) Age(now time.Time) time.Duration {
+	return now.Sub(time.Unix(0, w.lastTick.Load()))
+}
 
 // TickResult counts what one tick did. Retried counts deliveries left queued for a later retry.
 type TickResult struct {
@@ -52,11 +66,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			res, err := w.Tick(ctx, w.cfg.Clock())
+			now := w.cfg.Clock()
+			res, err := w.Tick(ctx, now)
 			if err != nil {
 				w.cfg.Logger.Error("push tick failed", "err", err)
 				continue
 			}
+			w.lastTick.Store(now.UnixNano())
 			if res != (TickResult{}) {
 				w.cfg.Logger.Info("push tick", "sent", res.Sent, "retried", res.Retried, "failed", res.Failed, "expired", res.Expired, "skipped", res.Skipped)
 			}

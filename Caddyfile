@@ -2,15 +2,19 @@
 {$PUBLIC_ORIGIN} {
 	encode zstd gzip
 
+	# Every response, API and static alike (tech.md §14 v11, T5 of docs/audit-v1.md). HSTS is a
+	# no-op over plain http, so dev and test serving this same file over http send it harmlessly.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	header X-Content-Type-Options "nosniff"
+	header Referrer-Policy "no-referrer"
+
 	# Default for every path except hashed assets. Deferred, so an explicit Cache-Control
 	# from the API or from the asset block below wins.
 	header ?Cache-Control "no-cache"
 
+	# WS lives on /api/v1/ws (tech.md §9), already caught by this block; there is no separate /ws.
 	handle /api/* {
-		reverse_proxy api:8080
-	}
-
-	handle /ws {
 		reverse_proxy api:8080
 	}
 

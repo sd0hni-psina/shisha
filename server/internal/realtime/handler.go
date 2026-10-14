@@ -45,6 +45,9 @@ type HandlerConfig struct {
 	// AnyOrigin skips the origin check. Dev only: the Vite proxy and LAN phones send foreign origins,
 	// and the token rides in the query, not in an ambient cookie, so a cross-site page gains nothing.
 	AnyOrigin bool
+	// EchoDisabled turns the debug echo message type into an unknown one (tech.md §9 v11, T32 of
+	// docs/audit-v1.md): a prod build has no use for it, and it is one more way to flood a room.
+	EchoDisabled bool
 	// PingTimeout overrides PingTimeout in tests.
 	PingTimeout time.Duration
 }
@@ -142,6 +145,7 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, c *Client)
 	pings := make(chan struct{}, 1)
 	go h.pingWatchdog(ctx, conn, pings)
 
+	var flood floodGuard
 	for {
 		typ, raw, err := conn.Read(ctx)
 		if err != nil {
@@ -151,12 +155,47 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, c *Client)
 			}
 			return
 		}
+		if !flood.allow(h.cfg.Clock()) {
+			// A shower of subscribe or echo from one connection must not fill its outbound buffer
+			// or spam the room it lands in (tech.md §9 v11, T4 of docs/audit-v1.md).
+			h.closeConn(conn, websocket.StatusPolicyViolation, "message rate exceeded")
+			return
+		}
 		if typ != websocket.MessageText {
 			h.replyError(c, httpx.CodeValidationFailed)
 			continue
 		}
 		h.handle(ctx, c, raw, pings)
 	}
+}
+
+// FloodLimit and FloodWindow bound inbound messages of one connection (tech.md §9 v11).
+const (
+	FloodLimit  = 30
+	FloodWindow = 10 * time.Second
+)
+
+// floodGuard is a sliding window of at most FloodLimit timestamps over FloodWindow. Zero value is
+// ready to use.
+type floodGuard struct {
+	times []time.Time
+}
+
+// allow records now and reports whether the window still has room for it.
+func (g *floodGuard) allow(now time.Time) bool {
+	cutoff := now.Add(-FloodWindow)
+	kept := g.times[:0]
+	for _, t := range g.times {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	g.times = kept
+	if len(g.times) >= FloodLimit {
+		return false
+	}
+	g.times = append(g.times, now)
+	return true
 }
 
 // pingWatchdog closes a connection that has not pinged within the timeout.
@@ -214,6 +253,10 @@ func (h *Handler) handle(ctx context.Context, c *Client, raw []byte, pings chan<
 			h.replyError(c, body.Error.Code)
 		}
 	case TypeEcho:
+		if h.cfg.EchoDisabled {
+			h.replyError(c, httpx.CodeValidationFailed)
+			return
+		}
 		var data EchoRequest
 		if err := strictDecode(msg.Data, &data); err != nil || len(data.Payload) == 0 || len(data.Payload) > MaxEchoPayload {
 			h.replyError(c, httpx.CodeValidationFailed)
