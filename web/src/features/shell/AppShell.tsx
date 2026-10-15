@@ -16,7 +16,7 @@ function NoticeHost() {
   const notice = useNotice((s) => s.notice);
   const clear = useNotice((s) => s.clear);
   useEffect(() => {
-    if (notice === null) {
+    if (notice === null || notice.sticky === true) {
       return undefined;
     }
     const timer = setTimeout(clear, notice.onAction === undefined ? TOAST_MS : ACTION_TOAST_MS);

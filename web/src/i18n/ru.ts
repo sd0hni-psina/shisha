@@ -231,6 +231,10 @@ export const ru = {
     joinCode: 'Код заведения',
     theme: 'Тема',
     themes: { dark: 'Тёмная', light: 'Светлая' },
+    // tech.md §10 v12 (P6): this device only, off by default, never leaves localStorage.
+    station: 'Режим «Станция»',
+    stationHint: 'Держит экран включённым и увеличивает кнопки «Беру» и «Выполнено». Только на этом устройстве.',
+    stationStates: { on: 'Вкл', off: 'Выкл' },
     halls: 'Залы',
     hallSize: (w: number, h: number) => `${w}×${h}`,
     retry: 'Повторить',
@@ -306,6 +310,8 @@ export const ru = {
     // The in-app banner of a new task while the app is open (tech.md §10 v7).
     alert: (object: string, task: string) => `${object} · ${task}`,
     alertOpen: 'Открыть',
+    // tech.md §10 v12 (P6): a second task while the banner is still open joins it instead of a toast of its own.
+    alertMore: (base: string, extra: number) => `${base} · ещё ${extra}`,
     // The halls sheet behind the hall name (tech.md §12 v8).
     picker: {
       title: 'Залы',

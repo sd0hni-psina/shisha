@@ -8,6 +8,7 @@ import { closeNotifications, isPageVisible, onPushMessage } from '../../push/not
 import { resolveDeepLink, type PushPayload } from '../../push/payload';
 import { setBadge } from '../../push/registration';
 import { taskSound } from '../../push/sound';
+import { vibrateForBanner } from '../../push/vibration';
 import { useHallStore } from '../../store/hall';
 import { selectDueAlert, selectHall, selectHallId, selectHookahs, selectObjects } from '../../store/selectors';
 import { useServerSecond } from '../../ui';
@@ -37,7 +38,31 @@ export class BannerGate {
 
 /** The banner of a task: «Стол 15 · Стряхните угли», red for the end of a hookah, with a way to it. */
 export function taskNotice(object: string, title: string, expire: boolean, open: () => void): Notice {
-  return { message: ru.hall.alert(object, title), tone: expire ? 'red' : 'yellow', actionTitle: ru.hall.alertOpen, onAction: open };
+  return { message: ru.hall.alert(object, title), tone: expire ? 'red' : 'yellow', actionTitle: ru.hall.alertOpen, onAction: open, sticky: true };
+}
+
+/**
+ * Folds a second task into the banner already on screen instead of a toast of its own (tech.md §10
+ * v12, P6): the banner keeps its first message and grows a running «· ещё N» of the rest, until
+ * reset() runs because the master tapped it away or it fell to a notice that was never ours.
+ */
+export class BannerStack {
+  private base: string | null = null;
+  private count = 0;
+
+  next(message: string): string {
+    if (this.base === null) {
+      this.base = message;
+      return message;
+    }
+    this.count += 1;
+    return ru.hall.alertMore(this.base, this.count);
+  }
+
+  reset(): void {
+    this.base = null;
+    this.count = 0;
+  }
 }
 
 /** The path inside the app a push leads to; anything off the app's origin leads to its root. */
@@ -72,10 +97,25 @@ export function useHallAlerts(): void {
 
   useEffect(() => taskSound().arm(), []);
 
+  // tech.md §10 v12 (P6): a second task while the first's banner is still up folds into it instead of
+  // a toast of its own. Reset once the notice is no longer this sticky banner, by any path: the master
+  // tapped it away, or something else (an action toast from the sheet) took its slot.
+  const stack = useRef(new BannerStack());
+  useEffect(
+    () =>
+      useNotice.subscribe((s) => {
+        if (s.notice?.sticky !== true) {
+          stack.current.reset();
+        }
+      }),
+    [],
+  );
+
   const raise = useRef((eventId: string, notice: Notice) => {
     if (isPageVisible() && gate.current.admit(eventId, serverNow())) {
-      show(notice);
+      show({ ...notice, message: stack.current.next(notice.message) });
       taskSound().play();
+      vibrateForBanner();
     }
   });
 

@@ -12,6 +12,7 @@ import { Badge, Button, Card, Icon, Ring, Sheet, STATUS_ICON, statusTone, status
 import { deadlineText, objectName, taskTitle } from '../hall/format';
 import { useNotice } from '../hall/notice';
 import { useOffline } from '../offline/offline';
+import { useStationMode } from '../station/station';
 import { failureNotice, StartAttempt, useTaskActions } from './actions';
 import { TransferPicker, type TransferTarget } from './TransferPicker';
 import styles from './ObjectSheet.module.css';
@@ -188,11 +189,15 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const actions = useTaskActions();
   const offline = useOffline();
   const confirmable = confirmableEvents(hookah);
+  // tech.md §10 v12 (P6): Station mode grows the current task's own «Беру»/«Выполнено» from md to lg;
+  // the smaller ones of the timeline below stay as they are, same as a list row elsewhere.
+  const station = useStationMode();
+  const currentSize = station ? 'lg' : 'md';
 
-  const claimButton = (eventId: string, size: 'md' | 'sm') => (
+  const claimButton = (eventId: string, size: 'lg' | 'md' | 'sm') => (
     <Button title={ru.ui.claim} onClick={() => actions.claim(eventId)} variant="sec" size={size} icon="hand" loading={actions.busy === `claim:${eventId}`} disabled={offline} />
   );
-  const confirmButton = (eventId: string, variant: 'pri' | 'ghost', size: 'md' | 'sm') => (
+  const confirmButton = (eventId: string, variant: 'pri' | 'ghost', size: 'lg' | 'md' | 'sm') => (
     <Button title={t.confirm} onClick={() => actions.confirm(eventId)} variant={variant} size={size} icon="check" loading={actions.busy === `confirm:${eventId}`} disabled={offline} />
   );
   const takerBadge = (name: string) => <Badge title={name} tone="accent" icon="hand" />;
@@ -253,8 +258,8 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
           </div>
           {current.eventId !== null && (
             <div className={styles.currentActions}>
-              {current.claimedBy !== null ? <span className={styles.taker}>{takerBadge(current.claimedBy)}</span> : claimButton(current.eventId, 'md')}
-              {current.confirmable && confirmButton(current.eventId, 'pri', 'md')}
+              {current.claimedBy !== null ? <span className={styles.taker}>{takerBadge(current.claimedBy)}</span> : claimButton(current.eventId, currentSize)}
+              {current.confirmable && confirmButton(current.eventId, 'pri', currentSize)}
             </div>
           )}
         </Card>

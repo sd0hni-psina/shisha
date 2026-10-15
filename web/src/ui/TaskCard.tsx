@@ -23,12 +23,15 @@ export type TaskCardProps = {
   /** v12 (P5): with claimedByMe, replaces the name badge with a «Выполнено» button. */
   onConfirm?: () => void;
   confirmDisabled?: boolean;
+  /** v12 (P6): Station mode grows «Беру» and «Выполнено» from sm to md. */
+  big?: boolean;
   /** v6: a tap on the card opens its object; the claim button inside does not. */
   onClick?: () => void;
 };
 
 /** Card of the "Требуют внимания" strip (tech.md §12): 236×112, tone stripe on the left. */
-export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClaim, claimDisabled, claimedByMe, onConfirm, confirmDisabled, onClick }: TaskCardProps) {
+export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClaim, claimDisabled, claimedByMe, onConfirm, confirmDisabled, big = false, onClick }: TaskCardProps) {
+  const size = big ? 'md' : 'sm';
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (onClick !== undefined && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -41,7 +44,7 @@ export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClai
     if (claimedByMe === true && onConfirm !== undefined) {
       return (
         <span onClick={(e) => e.stopPropagation()}>
-          <Button title={ru.hookah.confirm} onClick={onConfirm} variant="ghost" size="sm" icon="check" disabled={confirmDisabled} />
+          <Button title={ru.hookah.confirm} onClick={onConfirm} variant="ghost" size={size} icon="check" disabled={confirmDisabled} />
         </span>
       );
     }
@@ -51,7 +54,7 @@ export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClai
     if (onClaim) {
       return (
         <span onClick={(e) => e.stopPropagation()}>
-          <Button title={ru.ui.claim} onClick={onClaim} variant="ghost" size="sm" icon="hand" disabled={claimDisabled} />
+          <Button title={ru.ui.claim} onClick={onClaim} variant="ghost" size={size} icon="hand" disabled={claimDisabled} />
         </span>
       );
     }

@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router';
 import './ui/fonts.css';
 import './ui/tokens.css';
 
+import { initStationMode } from './features/station/station';
 import { useUpdateStore } from './features/update/updateStore';
 import { listenForInstallPrompt } from './push/install';
 import { registerServiceWorker } from './push/registration';
@@ -47,6 +48,7 @@ listenForInstallPrompt();
 keepSessionFresh();
 retryWhenUnreachable();
 watchPushOnForeground(pushApi);
+initStationMode();
 void useSessionStore.getState().start();
 
 registerServiceWorker({ onUpdateReady: () => useUpdateStore.getState().announce() }).catch((err: unknown) => {

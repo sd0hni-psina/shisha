@@ -74,6 +74,18 @@ describe('AppShell', () => {
     expect(screen.queryByText('Нет связи. Действия вернутся, когда появится сеть')).toBeNull();
   });
 
+  // tech.md §10 v12 (P6): a task banner stays until its own action is tapped, not on a timer.
+  it('keeps a sticky notice on screen past its normal timeout', () => {
+    renderShell();
+    act(() => {
+      useNotice.getState().show({ message: 'Стол 15 · Стряхните угли', tone: 'yellow', actionTitle: 'Открыть', onAction: () => undefined, sticky: true });
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Стол 15 · Стряхните угли')).toBeTruthy();
+  });
+
   // tech.md §10 v12, T15: the service worker's navigate message routes the open app without a reload.
   it('routes through the app router on a navigate message from the service worker', () => {
     const container = new FakeContainer();

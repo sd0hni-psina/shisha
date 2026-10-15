@@ -4,7 +4,7 @@ import pushFixture from '../../../../contracts/fixtures/push.json';
 import type { Hookah, ServiceEvent } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import type { PushPayload } from '../../push/payload';
-import { BANNER_WINDOW_MS, BannerGate, pushPath, stillOpen, taskNotice } from './alerts';
+import { BANNER_WINDOW_MS, BannerGate, BannerStack, pushPath, stillOpen, taskNotice } from './alerts';
 
 const payload = (pushFixture as { payload: PushPayload }).payload;
 
@@ -23,10 +23,32 @@ describe('taskNotice', () => {
   it('names the object and the task, red for the end of a hookah, with a way to it', () => {
     const open = vi.fn();
     const n = taskNotice('Стол 15', 'Стряхните угли', false, open);
-    expect(n).toMatchObject({ message: 'Стол 15 · Стряхните угли', tone: 'yellow', actionTitle: ru.hall.alertOpen });
+    expect(n).toMatchObject({ message: 'Стол 15 · Стряхните угли', tone: 'yellow', actionTitle: ru.hall.alertOpen, sticky: true });
     n.onAction?.();
     expect(open).toHaveBeenCalledTimes(1);
     expect(taskNotice('Барное место Б1', 'Кальян отработал ресурс', true, open).tone).toBe('red');
+  });
+});
+
+describe('BannerStack', () => {
+  it('shows the first message as is', () => {
+    const stack = new BannerStack();
+    expect(stack.next('Стол 15 · Стряхните угли')).toBe('Стол 15 · Стряхните угли');
+  });
+
+  it('folds every later message into a running count on the first', () => {
+    const stack = new BannerStack();
+    stack.next('Стол 15 · Стряхните угли');
+    expect(stack.next('Стол 3 · Смена угля')).toBe(ru.hall.alertMore('Стол 15 · Стряхните угли', 1));
+    expect(stack.next('Б1 · Кальян отработал ресурс')).toBe(ru.hall.alertMore('Стол 15 · Стряхните угли', 2));
+  });
+
+  it('starts a fresh banner after reset', () => {
+    const stack = new BannerStack();
+    stack.next('Стол 15 · Стряхните угли');
+    stack.next('Стол 3 · Смена угля');
+    stack.reset();
+    expect(stack.next('Стол 7 · Стряхните угли')).toBe('Стол 7 · Стряхните угли');
   });
 });
 

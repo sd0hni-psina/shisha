@@ -7,6 +7,7 @@ import { ApiError, NetworkError } from '../../api/errors';
 import type { Me } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
+import { setStationMode } from '../station/station';
 import ProfileScreen from './ProfileScreen';
 
 const me = (meFixture as { response: Me }).response;
@@ -40,6 +41,7 @@ afterEach(() => {
   getMe.mockReset();
   patchMe.mockReset();
   logout.mockReset();
+  setStationMode(false);
 });
 
 describe('ProfileScreen', () => {
@@ -120,6 +122,19 @@ describe('ProfileScreen', () => {
     renderProfile();
     fireEvent.click(await screen.findByRole('button', { name: ru.profile.logout }));
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+  });
+
+  // tech.md §10 v12 (P6): a per-device toggle, off by default, that never calls the server.
+  it('turns Station mode on and off, local to this device', async () => {
+    getMe.mockResolvedValue(me);
+    renderProfile();
+    const on = await screen.findByRole('radio', { name: ru.profile.stationStates.on });
+    expect(on.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(on);
+    expect(on.getAttribute('aria-checked')).toBe('true');
+    expect(patchMe).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: ru.profile.stationStates.off }));
+    expect(on.getAttribute('aria-checked')).toBe('false');
   });
 
   it('shares one request between concurrent loads', async () => {

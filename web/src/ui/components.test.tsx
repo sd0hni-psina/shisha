@@ -6,6 +6,7 @@ import { ru } from '../i18n/ru';
 import { AppBar } from './AppBar';
 import { Badge } from './Badge';
 import { Button } from './Button';
+import buttonStyles from './Button.module.css';
 import { Card } from './Card';
 import { CodeInput, sanitizeCode } from './CodeInput';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -159,6 +160,23 @@ describe('TaskCard', () => {
     expect(confirm.disabled).toBe(true);
     fireEvent.click(confirm);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  // tech.md §12 v12 (P6): Station mode grows «Беру» and «Выполнено» from sm to md.
+  it('grows the claim and confirm buttons with big', () => {
+    render(<TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" onClaim={() => undefined} big />);
+    const claim = screen.getByRole('button', { name: ru.ui.claim });
+    expect(claim.className.split(' ')).toContain(buttonStyles.md);
+    cleanup();
+    render(<TaskCard objectLabel="Стол 9" title="Стряхните угли" timeText="скоро 01:30" tone="yellow" claimedBy="Я" claimedByMe onConfirm={() => undefined} big />);
+    const confirm = screen.getByRole('button', { name: ru.hookah.confirm });
+    expect(confirm.className.split(' ')).toContain(buttonStyles.md);
+  });
+
+  it('stays at sm without big', () => {
+    render(<TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" onClaim={() => undefined} />);
+    const claim = screen.getByRole('button', { name: ru.ui.claim });
+    expect(claim.className.split(' ')).toContain(buttonStyles.sm);
   });
 });
 
