@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import pushFixture from '../../../contracts/fixtures/push.json';
-import { closeNotifications, isPageVisible, onPushMessage, PUSH_MESSAGE } from './notifications';
+import { closeNotifications, isPageVisible, NAVIGATE_MESSAGE, onNavigateMessage, onPushMessage, PUSH_MESSAGE } from './notifications';
 
 const fx = pushFixture as { payload: { data: { event_id: string } }; payload_expire: { data: { event_id: string } } };
 
@@ -30,6 +30,29 @@ describe('onPushMessage', () => {
 
   it('does nothing where service workers are missing', () => {
     expect(() => onPushMessage(vi.fn(), undefined)()).not.toThrow();
+  });
+});
+
+// tech.md §10 v12, T15: the service worker asks an open window to route, instead of reloading it.
+describe('onNavigateMessage', () => {
+  it('hands over the url of a navigate message and drops anything else', () => {
+    const container = new FakeContainer();
+    const listener = vi.fn();
+    const stop = onNavigateMessage(listener, container);
+    container.send({ type: NAVIGATE_MESSAGE, url: '/hall/h1/object/o1' });
+    container.send({ type: NAVIGATE_MESSAGE, url: 7 });
+    container.send({ type: PUSH_MESSAGE, payload: fx.payload });
+    container.send('navigate');
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith('/hall/h1/object/o1');
+
+    stop();
+    container.send({ type: NAVIGATE_MESSAGE, url: '/hall/h1' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing where service workers are missing', () => {
+    expect(() => onNavigateMessage(vi.fn(), undefined)()).not.toThrow();
   });
 });
 

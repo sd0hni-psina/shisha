@@ -9,6 +9,11 @@ export const PUSH_MESSAGE = 'push';
 
 export type PushMessage = { type: typeof PUSH_MESSAGE; payload: PushPayload };
 
+/** tech.md §10 v12 (T15): the service worker asks an existing window to route, instead of reloading it. */
+export const NAVIGATE_MESSAGE = 'navigate';
+
+export type NavigateMessage = { type: typeof NAVIGATE_MESSAGE; url: string };
+
 type MessageTarget = Pick<ServiceWorkerContainer, 'addEventListener' | 'removeEventListener'>;
 
 /**
@@ -28,6 +33,26 @@ export function onPushMessage(listener: (payload: PushPayload) => void, containe
     if (payload !== null) {
       listener(payload);
     }
+  };
+  container.addEventListener('message', handler);
+  return () => container.removeEventListener('message', handler);
+}
+
+/**
+ * Calls listener with the url of every navigate message the service worker sent this page after a
+ * notification tap (tech.md §10 v12, T15): the page moves through its own router, no reload. A
+ * message outside the contract is dropped. Returns the unsubscribe function.
+ */
+export function onNavigateMessage(listener: (url: string) => void, container: MessageTarget | undefined = serviceWorkerContainer()): () => void {
+  if (container === undefined || typeof container.addEventListener !== 'function') {
+    return () => undefined;
+  }
+  const handler = (event: Event) => {
+    const data = (event as MessageEvent).data as unknown;
+    if (typeof data !== 'object' || data === null || !('type' in data) || data.type !== NAVIGATE_MESSAGE || !('url' in data) || typeof data.url !== 'string') {
+      return;
+    }
+    listener(data.url);
   };
   container.addEventListener('message', handler);
   return () => container.removeEventListener('message', handler);

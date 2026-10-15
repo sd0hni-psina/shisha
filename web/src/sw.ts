@@ -6,7 +6,7 @@ import { ru } from './i18n/ru';
 import { isNotificationAction, runNotificationAction } from './push/action';
 import { applyBadge } from './push/badge';
 import { REFRESH_LOCK, withLock } from './push/lock';
-import { PUSH_MESSAGE, type PushMessage } from './push/notifications';
+import { NAVIGATE_MESSAGE, PUSH_MESSAGE, type NavigateMessage, type PushMessage } from './push/notifications';
 import { parsePushData, parsePushPayload, resolveDeepLink, type PushAction, type PushPayload } from './push/payload';
 import { recordReceipt } from './push/receipt';
 import { handleSubscriptionChange } from './push/subscriptionchange';
@@ -127,16 +127,32 @@ async function openApp(url: string): Promise<void> {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const existing = windows.find((c) => new URL(c.url).origin === self.location.origin);
   if (existing !== undefined) {
-    let target: WindowClient | null = null;
+    // tech.md §10 v12 (T15): the page moves through its own router, so a tap on a notification does
+    // not reload the document and throw away the in-memory access token (T14 forgives the cookie,
+    // but it still costs a round trip and a spinner the master would rather not see). A failed
+    // focus() afterward is cosmetic, not a reason to also fall through to navigate() below: that
+    // path is for when postMessage itself has nothing listening, not for a refused focus.
+    let messaged = false;
     try {
-      // navigate() first: it needs no user activation, while focus() may be refused.
-      target = await existing.navigate(url);
+      const message: NavigateMessage = { type: NAVIGATE_MESSAGE, url };
+      existing.postMessage(message);
+      messaged = true;
     } catch {
-      // An uncontrolled window refuses navigate(); a fresh window still opens the right screen.
+      // An uncontrolled window has no listener for this message.
     }
-    if (target !== null) {
-      await target.focus().catch(() => undefined);
+    if (messaged) {
+      await existing.focus().catch(() => undefined);
       return;
+    }
+    try {
+      // navigate() needs no user activation, while focus() below may still be refused.
+      const target = await existing.navigate(url);
+      if (target !== null) {
+        await target.focus().catch(() => undefined);
+        return;
+      }
+    } catch {
+      // An uncontrolled window refuses navigate() too; a fresh window still opens the right screen.
     }
   }
   await self.clients.openWindow(url);

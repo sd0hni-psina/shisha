@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useNavigate } from 'react-router';
 
+import { onNavigateMessage } from '../../push/notifications';
+import { Toast } from '../../ui';
 import { useHallAlerts } from '../hall/alerts';
 import { useNotice } from '../hall/notice';
-import { Toast } from '../../ui';
 import styles from './AppShell.module.css';
 
 const TOAST_MS = 4000;
@@ -38,7 +39,24 @@ function NoticeHost() {
  * profile, the plan, staff or the layout editor too.
  */
 export default function AppShell() {
+  const navigate = useNavigate();
   useHallAlerts();
+
+  // tech.md §10 v12 (T15): a tap on a notification moves the open app through its own router instead
+  // of a document reload, which would drop the in-memory access token.
+  useEffect(
+    () =>
+      onNavigateMessage((url) => {
+        try {
+          const target = new URL(url);
+          void navigate(target.pathname + target.search);
+        } catch {
+          // Not a URL this build sent itself; nothing sensible to do with it.
+        }
+      }),
+    [navigate],
+  );
+
   return (
     <>
       <Outlet />
