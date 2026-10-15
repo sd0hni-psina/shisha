@@ -60,14 +60,27 @@ func reply[T any](w http.ResponseWriter, r *http.Request, status int, v T, err e
 	httpx.JSON(w, r, status, v)
 }
 
-// start answers 201 for a new hookah and 200 for a key the venue already used (tech.md §8 v6). The body
-// is not read.
+// start answers 201 for a new hookah and 200 for a key the venue already used (tech.md §8 v6). The
+// body carries the optional backdate offset of tech.md §7 v13 (P8); a client that still sends no body
+// at all, as every client before this slice did, starts "Сейчас" the same as an empty one.
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
-	a, ok := decode(w, r, nil)
+	claims, ok := auth.ClaimsFrom(r.Context())
 	if !ok {
+		httpx.WriteError(w, r, fmt.Errorf("start hookah: no claims: %w", domain.ErrUnauthorized))
 		return
 	}
-	hookah, created, err := h.svc.Start(r.Context(), a, r.PathValue("object_id"), r.Header.Get(IdempotencyHeader))
+	var in domain.StartHookahInput
+	if err := httpx.DecodeOptionalJSON(w, r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	a := Actor{VenueID: claims.VenueID, StaffID: claims.StaffID}
+	offsetSec, err := in.Check()
+	if err != nil {
+		httpx.WriteError(w, r, fmt.Errorf("start hookah: %w", err))
+		return
+	}
+	hookah, created, err := h.svc.Start(r.Context(), a, r.PathValue("object_id"), r.Header.Get(IdempotencyHeader), offsetSec)
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated

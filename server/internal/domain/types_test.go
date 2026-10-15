@@ -37,7 +37,7 @@ func TestWireTypesHaveTheKeysOfTheSpec(t *testing.T) {
 		v    any
 		want []string
 	}{
-		{"Staff", domain.Staff{}, sorted("id", "venue_id", "display_name", "role", "theme", "blocked")},
+		{"Staff", domain.Staff{}, sorted("id", "venue_id", "display_name", "role", "theme", "blocked", "confirmed", "merged_into", "merged_into_name")},
 		{"Venue", domain.Venue{}, sorted("id", "name", "join_code", "timezone")},
 		{"Hall", domain.Hall{}, sorted("id", "venue_id", "name", "field_w", "field_h", "sort_order")},
 		{"Me", domain.Me{}, sorted("staff", "venue", "halls")},
@@ -45,7 +45,7 @@ func TestWireTypesHaveTheKeysOfTheSpec(t *testing.T) {
 		{"ServiceEvent", domain.ServiceEvent{}, sorted("id", "hookah_id", "seq", "kind", "title", "due_at", "state",
 			"claimed_by", "claimed_by_name", "claimed_at", "confirmed_by", "confirmed_by_name", "confirmed_at", "confirmed_early")},
 		{"Hookah", domain.Hookah{}, sorted("id", "object_id", "hall_id", "state", "started_at", "expires_at", "finished_at",
-			"started_by", "started_by_name", "status", "warn_before_sec", "grace_sec", "events")},
+			"started_by", "started_by_name", "started_offset_sec", "status", "warn_before_sec", "grace_sec", "events")},
 		{"TransferInput", domain.TransferInput{}, sorted("to_object_id")},
 		{"FinishInput", domain.FinishInput{}, sorted("reason")},
 		{"HallState", domain.HallState{}, sorted("server_time", "hall", "plan", "objects", "hookahs", "staff_online")},

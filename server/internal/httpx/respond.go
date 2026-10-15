@@ -38,6 +38,25 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
+// DecodeOptionalJSON is DecodeJSON for a request whose body is itself optional: no bytes at all
+// leaves dst at its zero value instead of failing with "body EOF" (tech.md §8 v13, POST
+// /objects/{object_id}/hookah's started_offset_sec). A body that is present still has to be exactly
+// one JSON value under the same rules as DecodeJSON.
+func DecodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return bodyError(err)
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return bodyError(errors.New("body must hold a single JSON value"))
+	}
+	return nil
+}
+
 func bodyError(cause error) error {
 	var tooLarge *http.MaxBytesError
 	reason := cause.Error()

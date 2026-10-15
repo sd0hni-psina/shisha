@@ -379,6 +379,55 @@ func TestStartNeedsAnIdempotencyKey(t *testing.T) {
 	require.Equal(t, 0, f.liveOn(t, table15))
 }
 
+// tech.md §7 v13, P8: "2 мин назад" backdates started_at, expires_at and every due_at together, and
+// stores the offset for the future report instead of just hiding it in started_at.
+func TestStartBackdatesWithOffset(t *testing.T) {
+	f := setup(t)
+	table15 := f.object(seed.MainHall, "15")
+	now := f.env.Clock.Now()
+
+	rec := f.send(t, f.h, call{method: http.MethodPost, path: "/objects/" + table15 + "/hookah", as: erlan, key: newKey(1),
+		body: map[string]any{"started_offset_sec": 360}})
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	h := apitest.Decode[domain.Hookah](t, rec)
+
+	require.Equal(t, 360, h.StartedOffsetSec)
+	require.True(t, h.StartedAt.Equal(now.Add(-6*time.Minute)), "started_at backdated by the offset")
+	require.True(t, h.ExpiresAt.Equal(now.Add(-6*time.Minute).Add(80*time.Minute)))
+	require.True(t, h.Events[0].DueAt.Before(now), "the 5-minute check is already a minute due after a 6-minute backdate")
+
+	var stored int
+	require.NoError(t, f.env.Pool.QueryRow(t.Context(), `select started_offset_sec from hookahs where id = $1`, h.ID).Scan(&stored))
+	require.Equal(t, 360, stored)
+}
+
+// A fresh client with no opinion on the offset, or one not yet updated to send a body at all, still
+// starts "Сейчас": tech.md §7 v13 keeps that path idempotent with every slice before this one.
+func TestStartWithNoBodyOrAnEmptyOneStartsNow(t *testing.T) {
+	f := setup(t)
+	table15 := f.object(seed.MainHall, "15")
+	now := f.env.Clock.Now()
+
+	rec := f.send(t, f.h, call{method: http.MethodPost, path: "/objects/" + table15 + "/hookah", as: erlan, key: newKey(1),
+		body: map[string]any{}})
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	h := apitest.Decode[domain.Hookah](t, rec)
+	require.Equal(t, 0, h.StartedOffsetSec)
+	require.True(t, h.StartedAt.Equal(now))
+}
+
+// tech.md §7 v13: the offset is rejected past the ten minute ceiling, same validation_failed shape as
+// every other range check.
+func TestStartRefusesAnOffsetPastTheCeiling(t *testing.T) {
+	f := setup(t)
+	table15 := f.object(seed.MainHall, "15")
+
+	rec := f.send(t, f.h, call{method: http.MethodPost, path: "/objects/" + table15 + "/hookah", as: erlan, key: newKey(1),
+		body: map[string]any{"started_offset_sec": 601}})
+	requireFields(t, rec, map[string]string{domain.FieldStartedOffsetSec: domain.ReasonRange})
+	require.Equal(t, 0, f.liveOn(t, table15))
+}
+
 // insertForeignVenue makes a second venue with one table and one live hookah, outside the test's venue.
 func insertForeignVenue(t *testing.T, pool *pgxpool.Pool) (tableID, hookahID string) {
 	t.Helper()

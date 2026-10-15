@@ -87,8 +87,9 @@ func (s *Service) current(ctx context.Context, tx pgx.Tx, hookahID string, now t
 }
 
 // Start is POST /objects/{id}/hookah. A key the venue already used answers its hookah as it is now, with
-// created false and no event (tech.md §8 v6).
-func (s *Service) Start(ctx context.Context, a Actor, objectID, rawKey string) (h domain.Hookah, created bool, err error) {
+// created false and no event (tech.md §8 v6). offsetSec backdates started_at (tech.md §7 v13, P8);
+// the handler already validated it against domain.MaxStartedOffsetSec.
+func (s *Service) Start(ctx context.Context, a Actor, objectID, rawKey string, offsetSec int) (h domain.Hookah, created bool, err error) {
 	key, err := domain.IdempotencyKey(rawKey)
 	if err != nil {
 		return domain.Hookah{}, false, fmt.Errorf("start hookah: %w", err)
@@ -113,7 +114,7 @@ func (s *Service) Start(ctx context.Context, a Actor, objectID, rawKey string) (
 		if err != nil {
 			return nil, err
 		}
-		schedule, err := domain.ScheduleHookah(plan, now)
+		schedule, err := domain.ScheduleHookah(plan, now, offsetSec)
 		if err != nil {
 			return nil, err
 		}

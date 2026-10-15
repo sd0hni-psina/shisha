@@ -8,12 +8,17 @@ import (
 	"time"
 )
 
-// Field names of the hookah requests in details.fields (tech.md §8 v6).
+// Field names of the hookah requests in details.fields (tech.md §8 v6, v13).
 const (
-	FieldIdempotencyKey = "idempotency_key"
-	FieldToObjectID     = "to_object_id"
-	FieldReason         = "reason"
+	FieldIdempotencyKey   = "idempotency_key"
+	FieldToObjectID       = "to_object_id"
+	FieldReason           = "reason"
+	FieldStartedOffsetSec = "started_offset_sec"
 )
+
+// MaxStartedOffsetSec is the backdate limit of tech.md §7 v13 (P8): ten minutes, so a shift cannot
+// be hidden behind it.
+const MaxStartedOffsetSec = 600
 
 // errPlanBroken marks a stored venue plan that fails the checks of tech.md §7. It is deliberately not
 // ErrPlanInvalid: a master who starts a hookah cannot fix the plan, so the request answers internal.
@@ -34,23 +39,46 @@ func IdempotencyKey(raw string) (string, error) {
 
 // HookahSchedule is what a start writes: the moment, the lifetime and every event of the plan.
 type HookahSchedule struct {
-	StartedAt time.Time
-	ExpiresAt time.Time
-	Events    []PlannedEvent
+	StartedAt        time.Time
+	StartedOffsetSec int
+	ExpiresAt        time.Time
+	Events           []PlannedEvent
 }
 
-// ScheduleHookah plans a hookah started at now under plan (tech.md §7 v6). now is cut to microseconds,
-// the precision of timestamptz, so the answer to the start equals every later read of the same row.
-func ScheduleHookah(plan Plan, now time.Time) (HookahSchedule, error) {
+// ScheduleHookah plans a hookah started at now under plan, backdated by offsetSec (tech.md §7 v6, v13
+// P8). now is cut to microseconds, the precision of timestamptz, so the answer to the start equals
+// every later read of the same row. offsetSec must already be within [0, MaxStartedOffsetSec]; the
+// handler validates it with StartHookahInput.Check before this runs.
+func ScheduleHookah(plan Plan, now time.Time, offsetSec int) (HookahSchedule, error) {
 	if err := ValidatePlan(plan); err != nil {
 		return HookahSchedule{}, fmt.Errorf("%w: %s", errPlanBroken, err.Error())
 	}
-	started := now.UTC().Truncate(time.Microsecond)
+	started := now.Add(-time.Duration(offsetSec) * time.Second).UTC().Truncate(time.Microsecond)
 	return HookahSchedule{
-		StartedAt: started,
-		ExpiresAt: started.Add(ExpireOffset(plan)),
-		Events:    MaterializePlan(plan, started),
+		StartedAt:        started,
+		StartedOffsetSec: offsetSec,
+		ExpiresAt:        started.Add(ExpireOffset(plan)),
+		Events:           MaterializePlan(plan, started),
 	}, nil
+}
+
+// StartHookahInput is the body of POST /objects/{object_id}/hookah (tech.md §11 v13). A client that
+// sends nothing starts "Сейчас": the zero value already means no backdate.
+type StartHookahInput struct {
+	StartedOffsetSec *int `json:"started_offset_sec"`
+}
+
+// Check returns the offset in seconds, 0 when absent, or validation_failed outside the range of
+// tech.md §7 v13.
+func (in StartHookahInput) Check() (int, error) {
+	if in.StartedOffsetSec == nil {
+		return 0, nil
+	}
+	v := *in.StartedOffsetSec
+	if v < 0 || v > MaxStartedOffsetSec {
+		return 0, &ValidationError{Fields: map[string]string{FieldStartedOffsetSec: ReasonRange}}
+	}
+	return v, nil
 }
 
 // WithPlan copies the status thresholds of the plan a hookah runs on into it (tech.md §11 v6).

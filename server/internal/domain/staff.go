@@ -2,6 +2,15 @@ package domain
 
 import "fmt"
 
+// CheckConfirmed refuses a hookah or task mutation by a staff member the join code created but an
+// administrator has not yet confirmed (tech.md §7 v13, P10): the hall is visible, nothing on it moves.
+func CheckConfirmed(confirmed bool) error {
+	if !confirmed {
+		return ErrStaffPending
+	}
+	return nil
+}
+
 // StaffPatch is the body of PATCH /staff/{staff_id} (tech.md §11 v8). A nil field changes nothing.
 type StaffPatch struct {
 	Role    *Role `json:"role"`

@@ -36,7 +36,7 @@ type EventRef struct {
 
 const liveSelect = `
 	select h.id, h.table_id, h.hall_id, h.state, h.started_at, h.expires_at, h.finished_at,
-	       h.started_by, s.display_name, h.plan_snapshot, h.venue_id, t.label, t.kind
+	       h.started_by, s.display_name, h.started_offset_sec, h.plan_snapshot, h.venue_id, t.label, t.kind
 	from hookahs h
 	join staff s on s.id = h.started_by
 	join tables t on t.id = h.table_id`
@@ -46,7 +46,7 @@ func scanLive(row interface{ Scan(dest ...any) error }) (Live, error) {
 	var plan []byte
 	h := &l.Hookah
 	if err := row.Scan(&h.ID, &h.ObjectID, &h.HallID, &h.State, &h.StartedAt, &h.ExpiresAt, &h.FinishedAt,
-		&h.StartedBy, &h.StartedByName, &plan, &l.VenueID, &l.ObjectLabel, &l.ObjectKind); err != nil {
+		&h.StartedBy, &h.StartedByName, &h.StartedOffsetSec, &plan, &l.VenueID, &l.ObjectLabel, &l.ObjectKind); err != nil {
 		return Live{}, err
 	}
 	if err := json.Unmarshal(plan, &l.Plan); err != nil {
@@ -384,11 +384,12 @@ func (r *Repository) Insert(ctx context.Context, q store.Querier, h NewHookah) (
 	}
 	err = q.QueryRow(ctx, `
 		insert into hookahs (venue_id, hall_id, table_id, state, started_at, expires_at, plan_snapshot,
-		                     started_by, idempotency_key, created_at, updated_at)
-		values ($1, $2, $3, 'active', $4, $5, $6, $7, $8, $4, $4)
+		                     started_by, idempotency_key, started_offset_sec, created_at, updated_at)
+		values ($1, $2, $3, 'active', $4, $5, $6, $7, $8, $9, $4, $4)
 		on conflict (venue_id, idempotency_key) where idempotency_key is not null do nothing
 		returning id`,
-		h.VenueID, h.HallID, h.ObjectID, h.Schedule.StartedAt, h.Schedule.ExpiresAt, plan, h.StartedBy, h.Key).Scan(&id)
+		h.VenueID, h.HallID, h.ObjectID, h.Schedule.StartedAt, h.Schedule.ExpiresAt, plan, h.StartedBy, h.Key,
+		h.Schedule.StartedOffsetSec).Scan(&id)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return "", false, nil

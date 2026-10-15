@@ -15,6 +15,8 @@ test-results/
 playwright-report/
 blob-report/
 coverage/
+# pgregory.net/rapid writes a reproduction seed here on every failed property test run
+testdata/rapid/
 
 # Noise
 *.log
