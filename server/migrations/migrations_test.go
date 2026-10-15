@@ -16,7 +16,7 @@ import (
 // Tables of tech.md §6. A missing one means the migration drifted from the spec.
 var specTables = []string{
 	"accounts", "venues", "halls", "tables", "staff", "staff_sessions", "push_subscriptions",
-	"join_attempts", "hookahs", "service_events", "hookah_transfers", "push_deliveries",
+	"join_attempts", "hookahs", "service_events", "hookah_transfers", "push_deliveries", "shifts",
 }
 
 func TestMigrationCreatesEverySpecTable(t *testing.T) {
@@ -186,6 +186,32 @@ func TestPushDeliveryIsUniquePerEventSubscriptionAndAttempt(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, insert, eventID, subID)
 	requireViolation(t, err, uniqueViolation)
+}
+
+// tech.md §6 v13: at most one open shift per staff member.
+func TestOneOpenShiftPerStaff(t *testing.T) {
+	pool := storetest.New(t)
+	ctx := t.Context()
+	f := newFixture(ctx, t, pool)
+
+	insert := `insert into shifts (venue_id, staff_id, started_at) values ($1, $2, now())`
+	_, err := pool.Exec(ctx, insert, f.venueID, f.staffID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, insert, f.venueID, f.staffID)
+	requireViolation(t, err, uniqueViolation)
+}
+
+// tech.md §6 v13: started_offset_sec stays within the 10 minutes tech.md §7 v13 allows.
+func TestStartedOffsetSecRange(t *testing.T) {
+	pool := storetest.New(t)
+	ctx := t.Context()
+	f := newFixture(ctx, t, pool)
+
+	_, err := pool.Exec(ctx, `
+		insert into hookahs (venue_id, hall_id, table_id, state, started_at, expires_at, plan_snapshot, started_by, started_offset_sec)
+		values ($1, $2, $3, 'active', now(), now() + interval '80 minutes', '{}', $4, 601)`,
+		f.venueID, f.hallID, f.tableID, f.staffID)
+	requireViolation(t, err, checkViolation)
 }
 
 // tech.md §6 v7: a delivery is retried three times at most.
