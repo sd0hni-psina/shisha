@@ -45,6 +45,70 @@ export function zoomLimits(fit: Viewport): ZoomLimits {
   return { minW: fit.w / MAX_ZOOM, maxW: fit.w };
 }
 
+/** An object's footprint, as much as the touch-target math of tech.md §12 v12 (P7) needs. */
+export type ObjectFootprint = { kind: ObjectKind; x: number; y: number; w: number; h: number };
+
+/** Field-unit bounding box of every table and bar seat; partitions never grow it. Null with none. */
+function objectsBounds(objects: readonly ObjectFootprint[]): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const o of objects) {
+    if (o.kind === 'partition') {
+      continue;
+    }
+    minX = Math.min(minX, o.x);
+    minY = Math.min(minY, o.y);
+    maxX = Math.max(maxX, o.x + o.w);
+    maxY = Math.max(maxY, o.y + o.h);
+  }
+  return minX === Infinity ? null : { minX, minY, maxX, maxY };
+}
+
+/** Shortest side among tables and bar seats, in field units; Infinity with none. */
+function shortestSide(objects: readonly ObjectFootprint[]): number {
+  let shortest = Infinity;
+  for (const o of objects) {
+    if (o.kind !== 'partition') {
+      shortest = Math.min(shortest, o.w, o.h);
+    }
+  }
+  return shortest;
+}
+
+/** Below this, a table or bar seat reads as a blur under a thumb (tech.md §12 v12, P7). */
+const TINY_OBJECT_PX = 32;
+
+/**
+ * The starting viewport (tech.md §12 v12, P7): fitViewport's whole-field fit, unless it would render
+ * the shortest table or bar seat under TINY_OBJECT_PX, in which case the viewport instead fits the
+ * height of the zone that holds every table and bar seat, centered on it. A field with a lot of empty
+ * margin around a tight cluster of tables then starts already close enough to tap without a pinch
+ * first. Only the very first, unzoomed view changes; zoomLimits and the "whole field" fit (landscape's
+ * fit prop) keep using fitViewport itself.
+ */
+export function fitViewportForTouch(fieldW: number, fieldH: number, objects: readonly ObjectFootprint[], container: Size | null): Viewport {
+  const wholeField = fitViewport(fieldW, fieldH, container);
+  if (container === null || container.w <= 0 || container.h <= 0) {
+    return wholeField;
+  }
+  const unitPx = container.w / wholeField.w;
+  if (shortestSide(objects) * unitPx >= TINY_OBJECT_PX) {
+    return wholeField;
+  }
+  const bounds = objectsBounds(objects);
+  if (bounds === null) {
+    return wholeField;
+  }
+  const zoneH = Math.max(1, bounds.maxY - bounds.minY);
+  const zoneUnitPx = container.h / zoneH;
+  const w = container.w / zoneUnitPx;
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  return clampViewport({ x: cx - w / 2, y: cy - zoneH / 2, w, h: zoneH }, fieldW, fieldH);
+}
+
 /** Zooms by factor (>1 closer) so the anchor stays under the finger; the aspect ratio is kept. */
 export function zoomAround(vp: Viewport, factor: number, anchor: Point, limits: ZoomLimits): Viewport {
   if (!Number.isFinite(factor) || factor <= 0) {
@@ -214,6 +278,51 @@ const BUBBLE_GAP_PX = 22;
 export function cornerPoint(o: Rect, corner: Corner): Point {
   const [sx, sy] = CORNER_SIGN[corner];
   return { x: o.x + (o.w * (1 + sx)) / 2, y: o.y + (o.h * (1 + sy)) / 2 };
+}
+
+/** o grown about its own center to at least minPx on a side on screen (tech.md §12 v12, P7: --target). */
+export function hitRect(o: Rect, unitPx: number, minPx: number = HANDLE_HIT_PX): Rect {
+  const minUnits = minPx / unitPx;
+  const w = Math.max(o.w, minUnits);
+  const h = Math.max(o.h, minUnits);
+  return { x: o.x + o.w / 2 - w / 2, y: o.y + o.h / 2 - h / 2, w, h };
+}
+
+/** Same rotation convention as resizeFromCorner: p turned into r's own, unrotated axes. */
+function pointInRotatedRect(p: Point, r: Rect, rotationDeg: number): boolean {
+  const dx = p.x - (r.x + r.w / 2);
+  const dy = p.y - (r.y + r.h / 2);
+  const a = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+  return Math.abs(lx) <= r.w / 2 && Math.abs(ly) <= r.h / 2;
+}
+
+export type HitCandidate = { id: string; rect: Rect; rotation: number };
+
+/**
+ * Which object a tap at `point` (field units) lands on, tech.md §12 v12 (P7). Every candidate's own
+ * rect first grows to hitRect; where two grown boxes overlap, the one whose own (ungrown) center sits
+ * nearest the tap wins. Null when the tap lands on no one's grown box.
+ */
+export function pickObjectAtPoint(candidates: readonly HitCandidate[], point: Point, unitPx: number): string | null {
+  let bestId: string | null = null;
+  let bestDistSq = Infinity;
+  for (const c of candidates) {
+    if (!pointInRotatedRect(point, hitRect(c.rect, unitPx), c.rotation)) {
+      continue;
+    }
+    const cx = c.rect.x + c.rect.w / 2;
+    const cy = c.rect.y + c.rect.h / 2;
+    const distSq = (point.x - cx) ** 2 + (point.y - cy) ** 2;
+    if (distSq < bestDistSq) {
+      bestId = c.id;
+      bestDistSq = distSq;
+    }
+  }
+  return bestId;
 }
 
 /**

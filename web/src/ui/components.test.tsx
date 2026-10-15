@@ -528,6 +528,19 @@ describe('HallMap', () => {
     render(<HallMap objects={objects} statuses={{}} fieldW={160} fieldH={100} onObjectTap={() => undefined} onViewportChange={onViewport} />);
     expect(onViewport).toHaveBeenCalledWith({ x: 0, y: 0, w: 160, h: 100 });
   });
+
+  // tech.md §12 v12 (P7): a tiny object stays reachable past its own tiny shape, through its grown
+  // padding. The field never gets a container size in jsdom, so a client px here is a field unit.
+  it('reaches a tiny object through its grown padding, not only its own shape', () => {
+    const onTap = vi.fn();
+    const tiny = [obj({ id: 'a', x: 50, y: 50, w: 2, h: 2 })];
+    const { container } = render(<HallMap objects={tiny} statuses={{}} fieldW={160} fieldH={100} onObjectTap={onTap} />);
+    const hit = container.querySelector('rect[data-object-id="a"]');
+    expect(hit).not.toBeNull();
+    // (40, 40) sits outside the 2x2 body at (50, 50) but inside its grown --target padding.
+    fireEvent.click(hit as Element, { clientX: 40, clientY: 40 });
+    expect(onTap).toHaveBeenCalledWith('a');
+  });
 });
 
 describe('Countdown', () => {

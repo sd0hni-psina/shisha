@@ -11,9 +11,12 @@ import {
   clampViewport,
   cornerPoint,
   fitViewport,
+  fitViewportForTouch,
+  hitRect,
   labelFontSize,
   objectLayout,
   panByPx,
+  pickObjectAtPoint,
   pipPoints,
   resizeFromCorner,
   resizeViewport,
@@ -373,6 +376,85 @@ describe('angleTowards', () => {
     const b = angleBubbleCenter({ x: 0, y: 0, w: 10, h: 6 }, 90, 1);
     expect(b.x).toBeCloseTo(5 + 3 + 46, 9);
     expect(b.y).toBeCloseTo(3, 9);
+  });
+});
+
+// tech.md §12 v12 (P7): a tap target never drops under --target (44px) however small the object is.
+describe('fitViewportForTouch', () => {
+  const container = { w: 320, h: 400 };
+
+  it('matches fitViewport when every table and bar seat already renders at least 32px', () => {
+    // unitPx 2 by width; a 16-unit short side renders at exactly 32px.
+    const objects = [{ kind: 'table' as const, x: 70, y: 40, w: 20, h: 16 }];
+    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), fitViewport(FIELD_W, FIELD_H, container));
+  });
+
+  it('fits the height of the zone with the tables instead, once one would render under 32px', () => {
+    // unitPx 2 by width; a 6-unit short side would render at 12px.
+    const objects = [{ kind: 'table' as const, x: 70, y: 40, w: 8, h: 6 }];
+    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), { x: 71.6, y: 40, w: 4.8, h: 6 });
+  });
+
+  it('bounds the zone by every table and bar seat together, and ignores partitions', () => {
+    const objects = [
+      { kind: 'table' as const, x: 70, y: 40, w: 8, h: 6 },
+      { kind: 'bar_seat' as const, x: 100, y: 60, w: 8, h: 6 },
+      { kind: 'partition' as const, x: 0, y: 0, w: FIELD_W, h: FIELD_H },
+    ];
+    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), { x: 78.6, y: 40, w: 20.8, h: 26 });
+  });
+
+  it('falls back to fitViewport with no table or bar seat to measure', () => {
+    const objects = [{ kind: 'partition' as const, x: 0, y: 0, w: FIELD_W, h: FIELD_H }];
+    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), fitViewport(FIELD_W, FIELD_H, container));
+  });
+
+  it('falls back to the bare field when the container has no size yet', () => {
+    const objects = [{ kind: 'table' as const, x: 70, y: 40, w: 8, h: 6 }];
+    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, null), { x: 0, y: 0, w: FIELD_W, h: FIELD_H });
+  });
+});
+
+describe('hitRect', () => {
+  it('grows a box smaller than --target to 44 screen px, about its own center', () => {
+    expect(hitRect({ x: 10, y: 10, w: 4, h: 4 }, 2)).toEqual({ x: 1, y: 1, w: 22, h: 22 });
+  });
+
+  it('leaves a box already at least --target untouched', () => {
+    expect(hitRect({ x: 0, y: 0, w: 100, h: 50 }, 2)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+  });
+
+  it('supports a target size of its own', () => {
+    expect(hitRect({ x: 0, y: 0, w: 4, h: 4 }, 2, 10)).toEqual({ x: -0.5, y: -0.5, w: 5, h: 5 });
+  });
+});
+
+describe('pickObjectAtPoint', () => {
+  it('picks the object whose grown box holds the point', () => {
+    const candidates = [{ id: 'a', rect: { x: 0, y: 0, w: 10, h: 10 }, rotation: 0 }];
+    expect(pickObjectAtPoint(candidates, { x: 5, y: 5 }, 1)).toBe('a');
+  });
+
+  it('picks no one when the point lands outside every grown box', () => {
+    const candidates = [{ id: 'a', rect: { x: 0, y: 0, w: 10, h: 10 }, rotation: 0 }];
+    expect(pickObjectAtPoint(candidates, { x: 1000, y: 1000 }, 1)).toBeNull();
+  });
+
+  it('resolves two overlapping grown boxes by the nearest untouched center', () => {
+    // unitPx 4: --target grows each 2-unit box to 11 units, half-width 5.5 either side of its center.
+    const candidates = [
+      { id: 'a', rect: { x: -1, y: -1, w: 2, h: 2 }, rotation: 0 },
+      { id: 'b', rect: { x: 9, y: -1, w: 2, h: 2 }, rotation: 0 },
+    ];
+    expect(pickObjectAtPoint(candidates, { x: 4.9, y: 0 }, 4)).toBe('a');
+    expect(pickObjectAtPoint(candidates, { x: 5.1, y: 0 }, 4)).toBe('b');
+  });
+
+  it('tests the box in its own turned axes, not the screen axes', () => {
+    // A box tall in its own axes, turned 90°, so it is wide and short on screen instead.
+    const candidates = [{ id: 'a', rect: { x: -1, y: -3, w: 2, h: 6 }, rotation: 90 }];
+    expect(pickObjectAtPoint(candidates, { x: 2, y: 0.5 }, 100)).toBe('a');
+    expect(pickObjectAtPoint(candidates, { x: 0, y: 2 }, 100)).toBeNull();
   });
 });
 
