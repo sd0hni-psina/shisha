@@ -204,6 +204,7 @@ func TestRefreshRotatesTheCookie(t *testing.T) {
 	require.True(t, second.HttpOnly && second.Secure)
 	require.Equal(t, http.StatusOK, getMe(t, h, apitest.Decode[domain.AccessToken](t, rec).AccessToken).Code)
 
+	env.Clock.Advance(domain.RefreshGraceWindow + time.Second)
 	old := refresh(t, h, first)
 	apitest.RequireError(t, old, http.StatusUnauthorized, "unauthorized")
 	cleared := apitest.RefreshCookie(old)
@@ -211,6 +212,33 @@ func TestRefreshRotatesTheCookie(t *testing.T) {
 	require.Negative(t, cleared.MaxAge)
 
 	require.Equal(t, http.StatusOK, refresh(t, h, second.Value).Code, "the new cookie works")
+}
+
+// tech.md §8 v12, T14: a response to /auth/refresh lost on bad hall Wi-Fi must not log the master
+// out. A retry with the just-superseded cookie inside the 60 second grace window gets a fresh
+// rotation, not 401; the same retry outside the window does get 401.
+func TestRefreshRetryWithinGraceWindowSucceeds(t *testing.T) {
+	env, h := authAPI(t)
+	created := register(t, h, "aslan@example.kz")
+	first := apitest.RefreshCookie(created).Value
+
+	rec := refresh(t, h, first)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	second := apitest.RefreshCookie(rec)
+	require.NotNil(t, second)
+
+	// The response to the first refresh never reached the client: it retries with the same old cookie.
+	retry := refresh(t, h, first)
+	require.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
+	fresh := apitest.RefreshCookie(retry)
+	require.NotNil(t, fresh)
+	require.NotEqual(t, first, fresh.Value)
+	require.NotEqual(t, second.Value, fresh.Value, "the retry gets its own fresh rotation, not a replay")
+	require.Equal(t, http.StatusOK, getMe(t, h, apitest.Decode[domain.AccessToken](t, retry).AccessToken).Code)
+
+	env.Clock.Advance(domain.RefreshGraceWindow + time.Second)
+	apitest.RequireError(t, refresh(t, h, first), http.StatusUnauthorized, "unauthorized")
+	require.Equal(t, http.StatusOK, refresh(t, h, fresh.Value).Code, "the latest cookie still works")
 }
 
 func TestRefreshErrors(t *testing.T) {
@@ -238,8 +266,11 @@ func TestRefreshErrors(t *testing.T) {
 	apitest.RequireError(t, refresh(t, h, stale), http.StatusUnauthorized, "unauthorized")
 }
 
-// Two refreshes racing with one cookie: exactly one wins, the other gets unauthorized.
-func TestParallelRefreshesWithOneCookieRotateOnce(t *testing.T) {
+// Several refreshes racing with one cookie: the row lock serializes them, so the first to commit
+// rotates normally and the second finds its presented hash as the brand new prev_refresh_hash and
+// succeeds too, inside the grace window of tech.md §8 v12 (T14). From the third request on, the
+// presented hash matches neither column any more: exactly two win, the rest get unauthorized.
+func TestParallelRefreshesWithOneCookieRotateTwice(t *testing.T) {
 	_, h := authAPI(t)
 	cookie := apitest.RefreshCookie(register(t, h, "aslan@example.kz")).Value
 	const n = 6
@@ -258,7 +289,7 @@ func TestParallelRefreshesWithOneCookieRotateOnce(t *testing.T) {
 	for c := range codes {
 		got[c]++
 	}
-	require.Equal(t, map[int]int{http.StatusOK: 1, http.StatusUnauthorized: n - 1}, got)
+	require.Equal(t, map[int]int{http.StatusOK: 2, http.StatusUnauthorized: n - 2}, got)
 }
 
 func TestLogoutRevokesTheSessionAndDropsTheCookie(t *testing.T) {

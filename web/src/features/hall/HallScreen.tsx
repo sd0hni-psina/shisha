@@ -8,6 +8,7 @@ import { Chip, HallMap, MiniMap, Screen, Spinner, Stat, TaskCard, zoomFactor, ty
 import { useTaskActions } from '../hookah/actions';
 import { useOffline } from '../offline/offline';
 import { ObjectSheet } from '../hookah/ObjectSheet';
+import { useStationMode } from '../station/station';
 import { deadlineText, taskTitle } from './format';
 import { HallBar, HallTabs } from './HallBar';
 import { TaskList } from './TaskList';
@@ -74,6 +75,7 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
   const [viewport, setViewport] = useState<MapViewport | null>(null);
   const actions = useTaskActions();
   const offline = useOffline();
+  const station = useStationMode();
   return (
     <div className={styles.body}>
       <h2 className={styles.label}>{t.attention}</h2>
@@ -85,6 +87,8 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
             const eventId = task.eventId;
             // tech.md §12 v7: «Беру» on a task nobody took, the taker's name on one somebody did.
             const claim = eventId !== null && task.claimedBy === null ? () => actions.claim(eventId) : undefined;
+            // tech.md §12 v12 (P5): a task the current master claimed gets «Выполнено» instead of their own name.
+            const confirm = eventId !== null && task.claimedByMe && task.confirmable ? () => actions.confirm(eventId) : undefined;
             return (
               <TaskCard
                 key={task.key}
@@ -93,8 +97,12 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
                 timeText={deadlineText(task.deadlineMs, view.now)}
                 tone={task.tone}
                 claimedBy={task.claimedBy ?? undefined}
+                claimedByMe={task.claimedByMe}
                 onClaim={claim}
                 claimDisabled={offline || (eventId !== null && actions.busy === `claim:${eventId}`)}
+                onConfirm={confirm}
+                confirmDisabled={offline || (eventId !== null && actions.busy === `confirm:${eventId}`)}
+                big={station}
                 onClick={() => onOpen(task.objectId)}
               />
             );

@@ -44,7 +44,7 @@ func New(t testing.TB) *pgxpool.Pool {
 
 	ctx, cancel := context.WithTimeout(t.Context(), setupTimeout)
 	defer cancel()
-	pool, err := store.NewPool(ctx, u.String())
+	pool, err := store.NewPool(ctx, u.String(), store.PoolOptions{})
 	if err != nil {
 		t.Fatalf("storetest: open pool: %v", err)
 	}

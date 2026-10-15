@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { enablePush } from './sync';
+import { enablePush, RESUBSCRIBE_INTERVAL_MS, watchPushOnForeground } from './sync';
 
 const subscribePush = vi.hoisted(() => vi.fn<(key: string) => Promise<PushSubscriptionJSON>>());
 vi.mock('./subscribe', async (importOriginal) => ({ ...(await importOriginal<object>()), subscribePush }));
@@ -103,5 +103,71 @@ describe('enablePush', () => {
     const d = deps();
     d.save.mockRejectedValueOnce(new Error('offline'));
     await expect(enablePush(d, { prompt: false })).resolves.toBe('failed');
+  });
+});
+
+// tech.md §10 v12, T11: a subscription can go quiet without the page ever hearing about it.
+describe('watchPushOnForeground', () => {
+  function fakeDocument() {
+    let listener: () => void = () => undefined;
+    return {
+      visibilityState: 'visible',
+      addEventListener: (_: 'visibilitychange', l: () => void) => {
+        listener = l;
+      },
+      removeEventListener: () => undefined,
+      fire: () => listener(),
+    };
+  }
+
+  it('renews without asking on the first foreground return, then not again inside the interval', async () => {
+    stubBrowser({ permission: 'granted' });
+    const d = deps();
+    let now = 0;
+    const doc = fakeDocument();
+    watchPushOnForeground(d, doc, () => now);
+
+    doc.fire();
+    await vi.waitFor(() => expect(d.save).toHaveBeenCalledTimes(1));
+
+    now += RESUBSCRIBE_INTERVAL_MS - 1;
+    doc.fire();
+    expect(d.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('renews again once the interval has passed', async () => {
+    stubBrowser({ permission: 'granted' });
+    const d = deps();
+    let now = 0;
+    const doc = fakeDocument();
+    watchPushOnForeground(d, doc, () => now);
+
+    doc.fire();
+    await vi.waitFor(() => expect(d.save).toHaveBeenCalledTimes(1));
+    now += RESUBSCRIBE_INTERVAL_MS;
+    doc.fire();
+    await vi.waitFor(() => expect(d.save).toHaveBeenCalledTimes(2));
+  });
+
+  it('ignores a visibility change to hidden', async () => {
+    stubBrowser({ permission: 'granted' });
+    const d = deps();
+    const doc = fakeDocument();
+    doc.visibilityState = 'hidden';
+    watchPushOnForeground(d, doc, () => 0);
+
+    doc.fire();
+    await Promise.resolve();
+    expect(d.save).not.toHaveBeenCalled();
+  });
+
+  it('stops watching once told to', () => {
+    stubBrowser({ permission: 'granted' });
+    const d = deps();
+    const doc = fakeDocument();
+    const removeEventListener = vi.fn();
+    const stop = watchPushOnForeground(d, { ...doc, removeEventListener }, () => 0);
+    stop();
+    expect(removeEventListener).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
   });
 });

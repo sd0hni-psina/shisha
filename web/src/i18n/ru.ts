@@ -45,6 +45,8 @@ export const ru = {
       message: 'Перезапустите приложение, чтобы перейти на неё. Кальяны и задачи не пропадут: они хранятся на сервере.',
       apply: 'Обновить',
       later: 'Позже',
+      // tech.md §12 v12, T20: the floating badge shown when an update waits but cannot apply itself yet.
+      badge: 'Обновление',
     },
     // Shown when a push arrives with a payload the app cannot read: the browser demands a visible
     // notification for every push, and the task list in the app stays the source of truth.
@@ -229,6 +231,12 @@ export const ru = {
     joinCode: 'Код заведения',
     theme: 'Тема',
     themes: { dark: 'Тёмная', light: 'Светлая' },
+    // tech.md §10 v12 (P6): this device only, off by default, never leaves localStorage.
+    station: 'Режим «Станция»',
+    stationHint: 'Держит экран включённым и увеличивает кнопки «Беру» и «Выполнено». Только на этом устройстве.',
+    stationStates: { on: 'Вкл', off: 'Выкл' },
+    // tech.md §12 v12 (T32): ConnectionPanel lives here, owner only.
+    diagnostics: 'Диагностика',
     halls: 'Залы',
     hallSize: (w: number, h: number) => `${w}×${h}`,
     retry: 'Повторить',
@@ -266,6 +274,8 @@ export const ru = {
     lastSent: 'Пуш отправлен',
     lastReceived: 'Пуш получен',
     never: 'Ещё не было',
+    // tech.md §10 v12, T11: shown in the hall bar in place of «Нет связи» when push is off.
+    off: 'Пуши выключены',
   },
   ws: {
     title: 'Связь с залом',
@@ -302,6 +312,8 @@ export const ru = {
     // The in-app banner of a new task while the app is open (tech.md §10 v7).
     alert: (object: string, task: string) => `${object} · ${task}`,
     alertOpen: 'Открыть',
+    // tech.md §10 v12 (P6): a second task while the banner is still open joins it instead of a toast of its own.
+    alertMore: (base: string, extra: number) => `${base} · ещё ${extra}`,
     // The halls sheet behind the hall name (tech.md §12 v8).
     picker: {
       title: 'Залы',
@@ -509,6 +521,11 @@ export const ru = {
   // The «Нет связи» banner of tech.md §12 v8.
   offline: {
     banner: 'Нет связи. Действия вернутся, когда появится сеть',
+  },
+  // tech.md §9 v12, T17: shown in the same place as the offline banner when the socket is fine but
+  // this build does not understand a message.
+  staleClient: {
+    banner: 'Доступно обновление. Перезагрузите приложение',
   },
   // One message per code of the closed list in tech.md §8. The client shows these by code
   // and never shows the server's debug message.

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import authFixture from '../../../contracts/fixtures/auth.json';
 import meFixture from '../../../contracts/fixtures/me.json';
-import { confirmSession, decodeAccessToken, getAccessToken, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
+import { confirmSession, decodeAccessToken, getAccessToken, isRequestInFlight, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
 import { DecodeError, decodeAccountSession, decodeJoinSession, decodeMe } from './endpoints';
 import { ApiError, NetworkError, parseErrorBody } from './errors';
 
@@ -84,9 +84,47 @@ describe('request', () => {
     await expect(request('/me', {}, (u) => u)).rejects.toBeInstanceOf(NetworkError);
   });
 
+  // tech.md §12 v12, T18: a request with no answer at all must fail, not spin forever.
+  it('sends an abort signal with every request and reports its firing as NetworkError', async () => {
+    fetchMock.mockImplementationOnce((_input, init) => {
+      expect((init as globalThis.RequestInit).signal).toBeInstanceOf(AbortSignal);
+      return Promise.reject(new DOMException('The operation was aborted.', 'TimeoutError'));
+    });
+    await expect(request('/me', {}, (u) => u)).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('aborts when the caller\'s own signal fires, same as the built-in timeout', async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce((_input, init) => {
+      const signal = (init as globalThis.RequestInit).signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    });
+    const pending = request('/me', { signal: controller.signal }, (u) => u);
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(NetworkError);
+  });
+
   it('runs the decoder on success', async () => {
     answer(200, JSON.stringify(response));
     await expect(request('/me', {}, decodeMe)).resolves.toEqual(response);
+  });
+
+  // tech.md §12 v12, T20: the update prompt checks this before applying a build silently.
+  it('is in flight only while a request is actually running, success or failure alike', async () => {
+    let resolveFetch!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (resolveFetch = resolve)));
+    expect(isRequestInFlight()).toBe(false);
+    const pending = request('/me', {}, (u) => u);
+    expect(isRequestInFlight()).toBe(true);
+    resolveFetch(new Response('{}', { status: 200 }));
+    await pending;
+    expect(isRequestInFlight()).toBe(false);
+
+    answer(500, '{"error":{"code":"kaboom","message":"x"}}');
+    await request('/me', {}, (u) => u).catch(() => undefined);
+    expect(isRequestInFlight()).toBe(false);
   });
 });
 

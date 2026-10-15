@@ -1,4 +1,5 @@
 import type { PushSubscriptionInput } from '../api/types';
+import { deviceNow } from '../ws/clock';
 import { permissionState, pushSupport, requestPermission } from './permission';
 import { isStandalone } from './standalone';
 import { PushUnsupportedError, subscribePush } from './subscribe';
@@ -63,4 +64,41 @@ export async function enablePush(deps: PushSyncDeps, { prompt }: { prompt: boole
   } catch (err) {
     return err instanceof PushUnsupportedError ? 'unsupported' : 'failed';
   }
+}
+
+// tech.md §10 v12 (T11): a push subscription can go quiet without the page ever hearing about it
+// (iOS keeps a standalone app running for a whole shift). Re-saving it on every foreground return,
+// not only at login, catches that without waiting for the next cold start.
+export const RESUBSCRIBE_INTERVAL_MS = 10 * 60 * 1000;
+
+type Visibility = {
+  readonly visibilityState: string;
+  addEventListener: (type: 'visibilitychange', listener: () => void) => void;
+  removeEventListener: (type: 'visibilitychange', listener: () => void) => void;
+};
+
+/**
+ * Renews the subscription without asking on every return from the background, at most once every
+ * RESUBSCRIBE_INTERVAL_MS. POST /push/subscriptions is idempotent by endpoint (tech.md §8 v4), so a
+ * renewal that changed nothing costs the server no more than a no-op upsert. Returns a stop function.
+ */
+export function watchPushOnForeground(
+  deps: PushSyncDeps,
+  doc: Visibility | undefined = typeof document === 'undefined' ? undefined : document,
+  now: () => number = deviceNow,
+): () => void {
+  let lastAt: number | null = null;
+  const onVisible = () => {
+    if (doc?.visibilityState !== 'visible') {
+      return;
+    }
+    const at = now();
+    if (lastAt !== null && at - lastAt < RESUBSCRIBE_INTERVAL_MS) {
+      return;
+    }
+    lastAt = at;
+    void enablePush(deps, { prompt: false });
+  };
+  doc?.addEventListener('visibilitychange', onVisible);
+  return () => doc?.removeEventListener('visibilitychange', onVisible);
 }

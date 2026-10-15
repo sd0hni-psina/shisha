@@ -2,9 +2,22 @@ import { create } from 'zustand';
 
 import { confirmSession, getAccessToken } from '../api/client';
 import type { Hookah, ServiceEvent } from '../api/types';
-import { hallSocketUrl, WsClient, type WsDeps, type WsStatus } from '../ws/client';
+import { checkForUpdate } from '../push/registration';
+import { deviceNow } from '../ws/clock';
+import { hallSocketUrl, RESUBSCRIBE_THROTTLE_MS, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
-import { initialHallState, reduce, withConnection, withEventAnswer, withHookahAnswer, withLayoutAnswer, type HallStoreState, type LayoutAnswer } from './reducer';
+import {
+  initialHallState,
+  reduce,
+  withConnection,
+  withEventAnswer,
+  withHookahAnswer,
+  withLayoutAnswer,
+  withLongBackground,
+  withStaleClient,
+  type HallStoreState,
+  type LayoutAnswer,
+} from './reducer';
 
 type HallStore = HallStoreState & {
   startHall: (hallId: string) => void;
@@ -29,16 +42,28 @@ function browserDeps(): WsDeps {
 }
 
 let client: WsClient | null = null;
+// tech.md §9 v12 (T16): throttles resubscribe on a seq gap, so a run of messages that each find
+// needsResync still true before the fresh snapshot lands does not resend subscribe on every one.
+let lastResyncSubscribeAt = 0;
 
 export const useHallStore = create<HallStore>((set, get) => {
   const onEnvelope = (env: ServerEnvelope) => {
     const next = reduce(get(), env);
     set(next);
     if (next.needsResync) {
-      client?.resubscribe();
+      const now = deviceNow();
+      if (now - lastResyncSubscribeAt >= RESUBSCRIBE_THROTTLE_MS) {
+        lastResyncSubscribeAt = now;
+        client?.resubscribe();
+      }
     }
   };
   const onStatus = (status: WsStatus) => set(withConnection(get(), status));
+  const onStaleClient = () => {
+    set(withStaleClient(get()));
+    void checkForUpdate();
+  };
+  const onLongBackground = () => set(withLongBackground(get()));
 
   return {
     ...initialHallState,
@@ -46,13 +71,15 @@ export const useHallStore = create<HallStore>((set, get) => {
       if (client !== null) {
         if (get().hallId !== hallId) {
           // tech.md §9 v8: another hall on the same socket. The store starts empty for the new hall and
-          // waits for its snapshot; envelopes of the old room are dropped by hall_id.
-          set({ ...initialHallState, hallId, connection: get().connection });
+          // waits for its snapshot; envelopes of the old room are dropped by hall_id. staleClient
+          // survives the switch: a build stale on one hall is stale on every hall (tech.md §9 v12).
+          set({ ...initialHallState, hallId, connection: get().connection, staleClient: get().staleClient });
           client.setHall(hallId);
         }
         return;
       }
       set({ ...initialHallState, hallId });
+      lastResyncSubscribeAt = 0;
       client = new WsClient(
         {
           url: () => hallSocketUrl(getAccessToken(), window.location),
@@ -60,6 +87,8 @@ export const useHallStore = create<HallStore>((set, get) => {
           onEnvelope,
           onStatus,
           onForbidden: () => void confirmSession(),
+          onStaleClient,
+          onLongBackground,
         },
         browserDeps(),
       );

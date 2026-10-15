@@ -175,15 +175,19 @@ type Session struct {
 	LastSeenAt time.Time
 }
 
-// SessionByRefreshHash finds the unrevoked session holding this refresh token hash.
-func (r *Repository) SessionByRefreshHash(ctx context.Context, q store.Querier, hash string) (Session, error) {
+// SessionByRefreshHash finds the unrevoked session holding this refresh token hash as its current
+// one, or, within the grace window of tech.md §8 v12 (T14), as the one its last rotation superseded:
+// a retry of a refresh whose response the hall network lost must still find the session.
+func (r *Repository) SessionByRefreshHash(ctx context.Context, q store.Querier, hash string, now time.Time) (Session, error) {
 	var sess Session
 	s := &sess.Staff
 	err := q.QueryRow(ctx, `
 		select ss.id, ss.last_seen_at, s.id, s.venue_id, s.display_name, s.role, s.theme, s.blocked_at is not null
 		from staff_sessions ss
 		join staff s on s.id = ss.staff_id
-		where ss.refresh_token_hash = $1 and ss.revoked_at is null`, hash).
+		where ss.revoked_at is null
+		  and (ss.refresh_token_hash = $1 or (ss.prev_refresh_hash = $1 and ss.last_seen_at >= $2))`,
+		hash, now.Add(-domain.RefreshGraceWindow)).
 		Scan(&sess.ID, &sess.LastSeenAt, &s.ID, &s.VenueID, &s.DisplayName, &s.Role, &s.Theme, &s.Blocked)
 	if err != nil {
 		return Session{}, fmt.Errorf("session by refresh token: %w", store.NotFound(err))
@@ -191,12 +195,22 @@ func (r *Repository) SessionByRefreshHash(ctx context.Context, q store.Querier, 
 	return sess, nil
 }
 
-// RotateRefresh swaps the refresh token hash only if the session still holds oldHash, so of two
-// refreshes racing with one cookie exactly one wins. ok is false for the loser.
+// RotateRefresh swaps the refresh token hash if the session still holds oldHash as current, or,
+// within the grace window, as the hash its last rotation superseded (tech.md §8 v12): a retry of a
+// refresh whose response was lost gets a fresh rotation instead of 401. Of two requests racing with
+// the same presented hash, exactly one wins per row thanks to the row lock the UPDATE takes; the
+// loser's presented hash no longer matches either column once the winner commits. ok is false for a
+// hash that matches neither column, or matches prev_refresh_hash outside the window.
 func (r *Repository) RotateRefresh(ctx context.Context, q store.Querier, sessionID, oldHash, newHash string, now time.Time) (bool, error) {
 	tag, err := q.Exec(ctx, `
-		update staff_sessions set refresh_token_hash = $3, last_seen_at = $4
-		where id = $1 and refresh_token_hash = $2 and revoked_at is null`, sessionID, oldHash, newHash, now)
+		update staff_sessions set
+		  prev_refresh_hash = refresh_token_hash,
+		  refresh_token_hash = $3,
+		  last_seen_at = $4
+		where id = $1
+		  and revoked_at is null
+		  and (refresh_token_hash = $2 or (prev_refresh_hash = $2 and last_seen_at >= $5))`,
+		sessionID, oldHash, newHash, now, now.Add(-domain.RefreshGraceWindow))
 	if err != nil {
 		return false, fmt.Errorf("rotate refresh of %s: %w", sessionID, err)
 	}

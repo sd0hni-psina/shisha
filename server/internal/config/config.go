@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,22 +30,33 @@ const devJWTSecret = "dev-secret-change-me"
 const minProdSecretLen = 32
 
 type Config struct {
-	AppEnv          string
-	HTTPAddr        string
-	PublicOrigin    string
-	DatabaseURL     string
-	JWTSecret       string
-	AccessTTL       time.Duration
-	RefreshTTL      time.Duration
-	CookieDomain    string
-	SchedulerTick   time.Duration
-	PushTick        time.Duration
-	CleanupTick     time.Duration
-	PushProvider    string
-	VAPIDPublicKey  string
-	VAPIDPrivateKey string
-	VAPIDSubject    string
-	LogLevel        slog.Level
+	AppEnv        string
+	HTTPAddr      string
+	PublicOrigin  string
+	DatabaseURL   string
+	JWTSecret     string
+	AccessTTL     time.Duration
+	RefreshTTL    time.Duration
+	CookieDomain  string
+	SchedulerTick time.Duration
+	PushTick      time.Duration
+	CleanupTick   time.Duration
+	// PushWorkers is the size of the send pool of the push worker (tech.md §7 v12, T12): a slow or
+	// silent endpoint only blocks its own goroutine, not the rest of the batch.
+	PushWorkers int
+	// DBPoolSize is pgxpool's MaxConns (tech.md §14 v12, T13).
+	DBPoolSize int
+	// DBStatementTimeout, DBLockTimeout and DBIdleTxTimeout are connection-level Postgres timeouts
+	// (tech.md §7 v12, §14 v12, T13): one stuck query or lock wait must not freeze every venue's
+	// scheduler and mutations forever.
+	DBStatementTimeout time.Duration
+	DBLockTimeout      time.Duration
+	DBIdleTxTimeout    time.Duration
+	PushProvider       string
+	VAPIDPublicKey     string
+	VAPIDPrivateKey    string
+	VAPIDSubject       string
+	LogLevel           slog.Level
 	// TrustedProxy is the IP or host name whose X-Forwarded-For names the client (tech.md §8 v10).
 	TrustedProxy string
 	// AddrLimits switches the limits per client address (tech.md §7 v10); only Playwright turns them off.
@@ -63,20 +75,25 @@ func (c Config) SecureCookies() bool {
 // Development defaults mirror .env.example, except PUBLIC_ORIGIN, which points at the Vite dev server.
 // Production never falls back to them for required keys and rejects the dev secret.
 var devDefaults = map[string]string{ //nolint:gosec // local development credentials from .env.example, refused in prod
-	"HTTP_ADDR":      ":8080",
-	"PUBLIC_ORIGIN":  "http://localhost:5173",
-	"DATABASE_URL":   "postgres://hookah:hookah@localhost:5432/hookah?sslmode=disable",
-	"JWT_SECRET":     devJWTSecret,
-	"ACCESS_TTL":     "30m",
-	"REFRESH_TTL":    "2160h",
-	"COOKIE_DOMAIN":  "localhost",
-	"SCHEDULER_TICK": "1s",
-	"PUSH_TICK":      "5s",
-	"CLEANUP_TICK":   "24h",
-	"PUSH_PROVIDER":  PushFake,
-	"VAPID_SUBJECT":  "mailto:admin@example.kz",
-	"LOG_LEVEL":      "debug",
-	"ADDR_LIMITS":    "on",
+	"HTTP_ADDR":            ":8080",
+	"PUBLIC_ORIGIN":        "http://localhost:5173",
+	"DATABASE_URL":         "postgres://hookah:hookah@localhost:5432/hookah?sslmode=disable",
+	"JWT_SECRET":           devJWTSecret,
+	"ACCESS_TTL":           "30m",
+	"REFRESH_TTL":          "2160h",
+	"COOKIE_DOMAIN":        "localhost",
+	"SCHEDULER_TICK":       "1s",
+	"PUSH_TICK":            "5s",
+	"CLEANUP_TICK":         "24h",
+	"PUSH_WORKERS":         "12",
+	"DB_POOL_SIZE":         "10",
+	"DB_STATEMENT_TIMEOUT": "5s",
+	"DB_LOCK_TIMEOUT":      "2s",
+	"DB_IDLE_TX_TIMEOUT":   "30s",
+	"PUSH_PROVIDER":        PushFake,
+	"VAPID_SUBJECT":        "mailto:admin@example.kz",
+	"LOG_LEVEL":            "debug",
+	"ADDR_LIMITS":          "on",
 }
 
 // requiredInProd get no defaults in production: a silent localhost default there is worse than a crash.
@@ -125,24 +142,38 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		return d
 	}
+	positiveInt := func(key string) int {
+		raw := get(key)
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			errs = append(errs, fmt.Errorf("%s must be a positive integer, got %q", key, raw))
+			return 0
+		}
+		return n
+	}
 
 	cfg := Config{
-		AppEnv:          appEnv,
-		HTTPAddr:        get("HTTP_ADDR"),
-		PublicOrigin:    get("PUBLIC_ORIGIN"),
-		DatabaseURL:     get("DATABASE_URL"),
-		JWTSecret:       get("JWT_SECRET"),
-		AccessTTL:       duration("ACCESS_TTL"),
-		RefreshTTL:      duration("REFRESH_TTL"),
-		CookieDomain:    get("COOKIE_DOMAIN"),
-		SchedulerTick:   duration("SCHEDULER_TICK"),
-		PushTick:        duration("PUSH_TICK"),
-		CleanupTick:     duration("CLEANUP_TICK"),
-		PushProvider:    get("PUSH_PROVIDER"),
-		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY"),
-		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY"),
-		VAPIDSubject:    get("VAPID_SUBJECT"),
-		TrustedProxy:    get("TRUSTED_PROXY"),
+		AppEnv:             appEnv,
+		HTTPAddr:           get("HTTP_ADDR"),
+		PublicOrigin:       get("PUBLIC_ORIGIN"),
+		DatabaseURL:        get("DATABASE_URL"),
+		JWTSecret:          get("JWT_SECRET"),
+		AccessTTL:          duration("ACCESS_TTL"),
+		RefreshTTL:         duration("REFRESH_TTL"),
+		CookieDomain:       get("COOKIE_DOMAIN"),
+		SchedulerTick:      duration("SCHEDULER_TICK"),
+		PushTick:           duration("PUSH_TICK"),
+		CleanupTick:        duration("CLEANUP_TICK"),
+		PushWorkers:        positiveInt("PUSH_WORKERS"),
+		DBPoolSize:         positiveInt("DB_POOL_SIZE"),
+		DBStatementTimeout: duration("DB_STATEMENT_TIMEOUT"),
+		DBLockTimeout:      duration("DB_LOCK_TIMEOUT"),
+		DBIdleTxTimeout:    duration("DB_IDLE_TX_TIMEOUT"),
+		PushProvider:       get("PUSH_PROVIDER"),
+		VAPIDPublicKey:     get("VAPID_PUBLIC_KEY"),
+		VAPIDPrivateKey:    get("VAPID_PRIVATE_KEY"),
+		VAPIDSubject:       get("VAPID_SUBJECT"),
+		TrustedProxy:       get("TRUSTED_PROXY"),
 	}
 
 	switch raw := get("ADDR_LIMITS"); raw {

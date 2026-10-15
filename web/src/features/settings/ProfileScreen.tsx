@@ -10,6 +10,7 @@ import { useSessionStore } from '../../store/session';
 import { AppBar, Button, Card, EmptyState, IconButton, Screen, SegmentedControl, Spinner } from '../../ui';
 import { OfflineBanner } from '../offline/OfflineBanner';
 import { useBrowserOffline } from '../offline/offline';
+import { setStationMode, useStationMode } from '../station/station';
 import { ConnectionPanel } from './ConnectionPanel';
 import { PushPanel } from './PushPanel';
 import styles from './ProfileScreen.module.css';
@@ -40,6 +41,7 @@ export default function ProfileScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const offline = useBrowserOffline();
+  const station = useStationMode();
 
   useEffect(() => {
     if (status === 'idle') {
@@ -51,10 +53,16 @@ export default function ProfileScreen() {
   const hall = me === null ? undefined : pickHall(me.halls);
   const navigate = useNavigate();
   const editsLayout = me?.staff.role === 'owner' || me?.staff.role === 'admin';
+  // tech.md §12 v12 (T32): admin and master see no trace of the block, not only its buttons.
+  const isOwner = me?.staff.role === 'owner';
 
   const themes: { value: Theme; label: string }[] = [
     { value: 'dark', label: t.themes.dark },
     { value: 'light', label: t.themes.light },
+  ];
+  const stationStates: { value: 'on' | 'off'; label: string }[] = [
+    { value: 'on', label: t.stationStates.on },
+    { value: 'off', label: t.stationStates.off },
   ];
 
   const changeTheme = (theme: Theme) => {
@@ -108,6 +116,15 @@ export default function ProfileScreen() {
               </div>
             </Card>
             <Card>
+              <div className={styles.station}>
+                <div className={styles.stationRow}>
+                  <h2 className={styles.heading}>{t.station}</h2>
+                  <SegmentedControl options={stationStates} value={station ? 'on' : 'off'} onChange={(v) => setStationMode(v === 'on')} />
+                </div>
+                <p className={styles.hint}>{t.stationHint}</p>
+              </div>
+            </Card>
+            <Card>
               <div className={styles.halls}>
                 <h2 className={styles.heading}>{t.halls}</h2>
                 <ul className={styles.list}>
@@ -128,7 +145,12 @@ export default function ProfileScreen() {
               </>
             )}
             <PushPanel timeZone={me.venue.timezone} />
-            {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
+            {isOwner && hall !== undefined && (
+              <section className={styles.diagnostics}>
+                <h2 className={styles.heading}>{t.diagnostics}</h2>
+                <ConnectionPanel hallId={hall.id} />
+              </section>
+            )}
             {notice !== null && (
               <p className={styles.notice} role="alert">
                 {notice}

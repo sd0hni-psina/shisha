@@ -3,6 +3,7 @@
 
 const DEVICE_KEY = 'device.id';
 const HALL_KEY = 'hall.selected';
+const STATION_KEY = 'station.enabled';
 // tech.md §8 v4: 8 to 64 characters of [A-Za-z0-9_-].
 const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -69,4 +70,13 @@ export function storeSelectedHall(hallId: string): void {
 export function pickHall<T extends { id: string }>(halls: readonly T[]): T | undefined {
   const selected = readSelectedHall();
   return halls.find((h) => h.id === selected) ?? halls[0];
+}
+
+/** Station mode (tech.md §10 v12, P6): this device only, never sent to the server. Off by default. */
+export function stationEnabled(): boolean {
+  return read(STATION_KEY) === '1';
+}
+
+export function setStationEnabled(enabled: boolean): void {
+  write(STATION_KEY, enabled ? '1' : '0');
 }

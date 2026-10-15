@@ -11,9 +11,11 @@ import {
   clampViewport,
   cornerPoint,
   fitViewport,
+  hitRect,
   labelFontSize,
   objectLayout,
   panByPx,
+  pickObjectAtPoint,
   pipPoints,
   resizeFromCorner,
   resizeViewport,
@@ -373,6 +375,49 @@ describe('angleTowards', () => {
     const b = angleBubbleCenter({ x: 0, y: 0, w: 10, h: 6 }, 90, 1);
     expect(b.x).toBeCloseTo(5 + 3 + 46, 9);
     expect(b.y).toBeCloseTo(3, 9);
+  });
+});
+
+describe('hitRect', () => {
+  it('grows a box smaller than --target to 44 screen px, about its own center', () => {
+    expect(hitRect({ x: 10, y: 10, w: 4, h: 4 }, 2)).toEqual({ x: 1, y: 1, w: 22, h: 22 });
+  });
+
+  it('leaves a box already at least --target untouched', () => {
+    expect(hitRect({ x: 0, y: 0, w: 100, h: 50 }, 2)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+  });
+
+  it('supports a target size of its own', () => {
+    expect(hitRect({ x: 0, y: 0, w: 4, h: 4 }, 2, 10)).toEqual({ x: -0.5, y: -0.5, w: 5, h: 5 });
+  });
+});
+
+describe('pickObjectAtPoint', () => {
+  it('picks the object whose grown box holds the point', () => {
+    const candidates = [{ id: 'a', rect: { x: 0, y: 0, w: 10, h: 10 }, rotation: 0 }];
+    expect(pickObjectAtPoint(candidates, { x: 5, y: 5 }, 1)).toBe('a');
+  });
+
+  it('picks no one when the point lands outside every grown box', () => {
+    const candidates = [{ id: 'a', rect: { x: 0, y: 0, w: 10, h: 10 }, rotation: 0 }];
+    expect(pickObjectAtPoint(candidates, { x: 1000, y: 1000 }, 1)).toBeNull();
+  });
+
+  it('resolves two overlapping grown boxes by the nearest untouched center', () => {
+    // unitPx 4: --target grows each 2-unit box to 11 units, half-width 5.5 either side of its center.
+    const candidates = [
+      { id: 'a', rect: { x: -1, y: -1, w: 2, h: 2 }, rotation: 0 },
+      { id: 'b', rect: { x: 9, y: -1, w: 2, h: 2 }, rotation: 0 },
+    ];
+    expect(pickObjectAtPoint(candidates, { x: 4.9, y: 0 }, 4)).toBe('a');
+    expect(pickObjectAtPoint(candidates, { x: 5.1, y: 0 }, 4)).toBe('b');
+  });
+
+  it('tests the box in its own turned axes, not the screen axes', () => {
+    // A box tall in its own axes, turned 90°, so it is wide and short on screen instead.
+    const candidates = [{ id: 'a', rect: { x: -1, y: -3, w: 2, h: 6 }, rotation: 90 }];
+    expect(pickObjectAtPoint(candidates, { x: 2, y: 0.5 }, 100)).toBe('a');
+    expect(pickObjectAtPoint(candidates, { x: 0, y: 2 }, 100)).toBeNull();
   });
 });
 

@@ -25,7 +25,7 @@ func runSeed(ctx context.Context, a app, args []string) error {
 		// docs/audit-v1.md): prod gets its data through migrate and a real register, never this.
 		return errors.New("seed: refused when APP_ENV=prod")
 	}
-	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL)
+	pool, err := store.NewPool(ctx, a.cfg.DatabaseURL, poolOptions(a.cfg))
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}

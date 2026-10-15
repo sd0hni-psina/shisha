@@ -17,7 +17,9 @@ import {
   clampViewport,
   cornerPoint,
   fitViewport,
+  hitRect,
   panByPx,
+  pickObjectAtPoint,
   resizeFromCorner,
   resizeViewport,
   screenToField,
@@ -263,6 +265,17 @@ export function HallMap({
       onBackgroundTap?.();
     }
   };
+  // tech.md §12 v12 (P7): a tap in an object's grown padding, past its own shape, resolves to whoever
+  // of every object's padding is nearest-centered on the exact point — a plain click target can only
+  // ever report the one rect the browser decided was on top.
+  const onHitTargetClick = (fallbackId: string) => (e: MouseEvent<SVGRectElement>) => {
+    if (movedRef.current) {
+      return;
+    }
+    const point = screenToField(viewport, unitPx, localPoint(e.clientX, e.clientY));
+    const candidates = objects.map((o) => ({ id: o.id, rect: o, rotation: o.rotation }));
+    tap(pickObjectAtPoint(candidates, point, unitPx) ?? fallbackId);
+  };
 
   const shown = objects.map((o) => (preview?.id === o.id ? { ...o, ...preview } : o));
   // Partitions first, then objects, the selected one last so its outline stays on top.
@@ -298,6 +311,8 @@ export function HallMap({
         {editable && <rect x={0} y={0} width={fieldW} height={fieldH} fill="url(#hallmap-dots)" />}
         {/* Touch areas of the handles lie under the objects: where they overlap, a drag moves the object. */}
         {selected !== undefined && <HandleTargets object={selected} unitPx={unitPx} />}
+        {/* Grown padding under every object (tech.md §12 v12, P7): under the shapes, same rule as above. */}
+        <ObjectHitTargets objects={shown} unitPx={unitPx} onClick={onHitTargetClick} />
         {ordered.map((o) => {
           const status = statuses[o.id] ?? 'free';
           return (
@@ -325,6 +340,31 @@ export function HallMap({
 }
 
 const rotateAround = (o: HallObject) => `rotate(${o.rotation} ${o.x + o.w / 2} ${o.y + o.h / 2})`;
+
+/** Invisible per-object padding, grown to --target, under the shapes (tech.md §12 v12, P7). */
+function ObjectHitTargets({ objects, unitPx, onClick }: { objects: readonly HallObject[]; unitPx: number; onClick: (id: string) => (e: MouseEvent<SVGRectElement>) => void }) {
+  return (
+    <>
+      {objects.map((o) => {
+        const r = hitRect(o, unitPx);
+        return (
+          <rect
+            key={o.id}
+            data-object-id={o.id}
+            aria-hidden="true"
+            className={styles.hit}
+            transform={rotateAround(o)}
+            x={r.x}
+            y={r.y}
+            width={r.w}
+            height={r.h}
+            onClick={onClick(o.id)}
+          />
+        );
+      })}
+    </>
+  );
+}
 
 /** Invisible 44px targets of the four corners and the rotation handle (tech.md §12: --target). */
 function HandleTargets({ object: o, unitPx }: { object: HallObject; unitPx: number }) {

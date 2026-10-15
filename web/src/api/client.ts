@@ -7,6 +7,14 @@ let accessToken: string | null = null;
 const tokenListeners = new Set<(token: string | null) => void>();
 const sessionEndListeners = new Set<() => void>();
 
+// tech.md §12 v12 (T20): the update prompt checks this before applying a ready build silently, so a
+// reload never cuts a request's retry or decode step short mid-flight.
+let requestsInFlight = 0;
+
+export function isRequestInFlight(): boolean {
+  return requestsInFlight > 0;
+}
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
   for (const listener of tokenListeners) {
@@ -32,9 +40,15 @@ export function onSessionEnd(listener: () => void): () => void {
 
 const BASE = '/api/v1';
 
+// tech.md §12 v12 (T18): a request with no answer at all must fail like one the server refused,
+// instead of spinning until the master gives up and retries with a stale idempotency key in a sheet
+// that may itself be gone.
+const REQUEST_TIMEOUT_MS = 12_000;
+
 export type RequestInit = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  /** Aborts the request early, such as on a component unmount; the timeout below applies either way. */
   signal?: AbortSignal;
   /** Extra request headers, such as Idempotency-Key of a hookah start (tech.md §8). */
   headers?: Record<string, string>;
@@ -57,7 +71,7 @@ async function send(path: string, init: RequestInit, token: string | null): Prom
       method: init.method ?? 'GET',
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: init.signal,
+      signal: init.signal === undefined ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : AbortSignal.any([init.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       credentials: 'same-origin',
     });
   } catch (err) {
@@ -108,6 +122,19 @@ export function refreshAccessToken(): Promise<boolean> {
   return refreshing;
 }
 
+/** True while a refresh is in flight: the WS client checks this before reconnecting (tech.md §9 v12, T16). */
+export function isRefreshPending(): boolean {
+  return refreshing !== null;
+}
+
+/**
+ * Resolves once a refresh already in flight settles, or at once when none is running. Does not start
+ * one itself.
+ */
+export function awaitPendingRefresh(): Promise<void> {
+  return refreshing === null ? Promise.resolve() : refreshing.then(() => undefined, () => undefined);
+}
+
 async function runRefresh(): Promise<boolean> {
   // The service worker trades the same cookie for the Android notification buttons; the shared lock keeps
   // the two trades apart, or the rotated cookie would end this session (tech.md §10 v7).
@@ -153,24 +180,29 @@ function endSession(): void {
  * never reaches a screen (tech.md §8 v4). The /auth routes are exempt: they are the refresh itself.
  */
 export async function request<T>(path: string, init: RequestInit, decode: (u: unknown) => T): Promise<T> {
-  const sent = accessToken;
-  let answer = await send(path, init, sent);
+  requestsInFlight += 1;
+  try {
+    const sent = accessToken;
+    let answer = await send(path, init, sent);
 
-  if (answer.status === 401 && sent !== null && !path.startsWith('/auth/')) {
-    // Another request may have renewed the token while this one was in flight.
-    const renewed = accessToken !== null && accessToken !== sent ? true : await refreshAccessToken();
-    if (!renewed) {
-      endSession();
+    if (answer.status === 401 && sent !== null && !path.startsWith('/auth/')) {
+      // Another request may have renewed the token while this one was in flight.
+      const renewed = accessToken !== null && accessToken !== sent ? true : await refreshAccessToken();
+      if (!renewed) {
+        endSession();
+        throw apiError(answer);
+      }
+      answer = await send(path, init, accessToken);
+      if (answer.status === 401) {
+        endSession();
+      }
+    }
+
+    if (!answer.ok) {
       throw apiError(answer);
     }
-    answer = await send(path, init, accessToken);
-    if (answer.status === 401) {
-      endSession();
-    }
+    return decode(answer.body);
+  } finally {
+    requestsInFlight -= 1;
   }
-
-  if (!answer.ok) {
-    throw apiError(answer);
-  }
-  return decode(answer.body);
 }

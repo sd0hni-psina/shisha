@@ -6,58 +6,23 @@ import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
 import { storeSelectedHall } from '../../store/prefs';
 import { selectHall, selectLastError } from '../../store/selectors';
-import { EmptyState, Screen, Toast } from '../../ui';
+import { EmptyState, Screen } from '../../ui';
 import { OfflineContext, useHallOffline } from '../offline/offline';
-import { useHallAlerts } from './alerts';
-import { useNotice } from './notice';
-import styles from './HallScreen.module.css';
-
-const TOAST_MS = 4000;
-// A toast with an action, such as a retry after a network error, stays long enough to be tapped.
-const ACTION_TOAST_MS = 8000;
-
-function NoticeHost() {
-  const notice = useNotice((s) => s.notice);
-  const clear = useNotice((s) => s.clear);
-  useEffect(() => {
-    if (notice === null) {
-      return undefined;
-    }
-    const timer = setTimeout(clear, notice.onAction === undefined ? TOAST_MS : ACTION_TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [notice, clear]);
-  if (notice === null) {
-    return null;
-  }
-  const act = notice.onAction;
-  return (
-    <div className={styles.toast}>
-      <Toast
-        message={notice.message}
-        tone={notice.tone}
-        actionTitle={notice.actionTitle}
-        onAction={act === undefined ? undefined : () => (clear(), act())}
-      />
-    </div>
-  );
-}
-
-/** Banners, sound, badge and notification cleanup; its own component, so its every-second render stays here. */
-function HallAlerts({ hallId }: { hallId: string }) {
-  useHallAlerts(hallId);
-  return null;
-}
 
 /**
- * The hall route of tech.md §12 v6: it owns the WS connection and the store of /hall/:hallId and its
- * children, so moving between the map, the tasks and an object sheet, or turning the phone, never
- * reconnects or drops the state.
+ * The hall route of tech.md §12 v6: the map, the tasks and an object sheet live inside, so moving
+ * between them, or turning the phone, never drops state.
+ *
+ * The socket and its store live at the app level, not here, as long as there is a session (tech.md
+ * §9 v12, T26): this route only points startHall at its own hall_id and never stops it, so leaving
+ * for a settings screen and coming back does not pay for a new handshake and a spinner. The banner,
+ * sound and badge of useHallAlerts moved to the root layout with it (T9): they used to work only
+ * while this route was mounted.
  */
 export default function HallRoute() {
   const { hallId = '' } = useParams();
   const navigate = useNavigate();
   const startHall = useHallStore((s) => s.startHall);
-  const stopHall = useHallStore((s) => s.stopHall);
   const hall = useHallStore(selectHall);
   const lastError = useHallStore(selectLastError);
   const meStatus = useMeStore((s) => s.status);
@@ -75,8 +40,6 @@ export default function HallRoute() {
     storeSelectedHall(hallId);
     startHall(hallId);
   }, [hallId, startHall]);
-  // The socket lives as long as the route, not the hall: a switch moves it to another room (tech.md §9 v8).
-  useEffect(() => () => stopHall(), [stopHall]);
 
   // The hall is gone: "/" picks another one from a fresh GET /me.
   if (hall?.id !== hallId && lastError?.code === 'not_found') {
@@ -90,8 +53,6 @@ export default function HallRoute() {
   return (
     <OfflineContext.Provider value={offline}>
       <Outlet />
-      <NoticeHost />
-      <HallAlerts hallId={hallId} />
     </OfflineContext.Provider>
   );
 }

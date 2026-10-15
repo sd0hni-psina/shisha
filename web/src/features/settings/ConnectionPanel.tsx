@@ -21,7 +21,6 @@ const STATUS: Record<WsStatus, { tone: Tone; icon: IconName }> = {
 /** Live link to one hall: status, clock offset, last seq and the echo check of slice 0. */
 export function ConnectionPanel({ hallId }: { hallId: string }) {
   const startHall = useHallStore((s) => s.startHall);
-  const stopHall = useHallStore((s) => s.stopHall);
   const sendEcho = useHallStore((s) => s.sendEcho);
   const connection = useHallStore(selectConnection);
   const seq = useHallStore(selectSeq);
@@ -31,10 +30,11 @@ export function ConnectionPanel({ hallId }: { hallId: string }) {
   // Re-render every second so the offset shown follows the latest pong.
   useServerSecond();
 
+  // The socket lives at the app level, not with this panel (tech.md §9 v12, T26): startHall only
+  // makes sure one exists for hallId, and leaving this screen must not stop it for the rest of the app.
   useEffect(() => {
     startHall(hallId);
-    return () => stopHall();
-  }, [hallId, startHall, stopHall]);
+  }, [hallId, startHall]);
 
   const status = STATUS[connection];
   // Round before formatting: toFixed turns -0.04 into "-0.0".
@@ -59,14 +59,17 @@ export function ConnectionPanel({ hallId }: { hallId: string }) {
           <dt>{t.lastEcho}</dt>
           <dd>{lastEcho === null ? t.noEcho : `#${lastEcho.seq}`}</dd>
         </dl>
-        <Button
-          title={t.echo}
-          onClick={() => sendEcho({ text: t.echoText, at: serverNow() })}
-          variant="sec"
-          size="md"
-          icon="wifi"
-          disabled={connection !== 'open'}
-        />
+        {/* tech.md §12 v12 (T32): echo stays off the WS in prod (§9 v11) too, not just unclickable. */}
+        {!import.meta.env.PROD && (
+          <Button
+            title={t.echo}
+            onClick={() => sendEcho({ text: t.echoText, at: serverNow() })}
+            variant="sec"
+            size="md"
+            icon="wifi"
+            disabled={connection !== 'open'}
+          />
+        )}
       </div>
     </Card>
   );

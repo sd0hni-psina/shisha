@@ -13,6 +13,10 @@ name: deploy-staging
 on:
   push:
     branches: [main]
+    # tech.md §14 v12, T20: a docs-only merge must not recreate api and drop every socket on staging.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   # Lets a slice branch be deployed for a one-off check before it merges, e.g. with
   # `gh workflow run deploy-staging.yml --ref <branch>`.
   workflow_dispatch:
@@ -26,8 +30,9 @@ concurrency:
 
 jobs:
   deploy:
-    # Belt and suspenders: the branch filter above already keeps this off every other ref.
-    if: github.ref == 'refs/heads/main'
+    # The branch filter above already keeps a push event off every other ref; this only widens
+    # the gate for workflow_dispatch, so a slice branch can still get its one-off check.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       DEPLOY_PATH: ${{ vars.STAGING_DEPLOY_PATH || '/opt/shisha' }}

@@ -21,6 +21,11 @@ export type HallStoreState = {
   needsResync: boolean;
   /** Set by service.due only: a snapshot never raises a banner for tasks it merely contains. */
   dueAlert: DueAlert | null;
+  /**
+   * A shaped message this build could not parse (tech.md §9 v12, T17): the connection is fine, this
+   * build is behind. Sticky once set, because the actual fix is a reload, not a resync.
+   */
+  staleClient: boolean;
 };
 
 export const initialHallState: HallStoreState = {
@@ -32,6 +37,7 @@ export const initialHallState: HallStoreState = {
   lastError: null,
   needsResync: false,
   dueAlert: null,
+  staleClient: false,
 };
 
 export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
@@ -221,4 +227,18 @@ export function withConnection(s: HallStoreState, status: WsStatus): HallStoreSt
     return { ...s, connection: status, seq: null, needsResync: false };
   }
   return { ...s, connection: status };
+}
+
+/** tech.md §9 v12 (T17): marks the build stale. Idempotent, so a repeat costs nothing. */
+export function withStaleClient(s: HallStoreState): HallStoreState {
+  return s.staleClient ? s : { ...s, staleClient: true };
+}
+
+/**
+ * Drops the cached snapshot after a long spell in the background (tech.md §9 v12, T16): the map
+ * would otherwise keep showing minutes-old positions while a fresh one is on its way. HallScreen
+ * already shows a Spinner for state === null, so this reuses that path rather than a new one.
+ */
+export function withLongBackground(s: HallStoreState): HallStoreState {
+  return { ...s, state: null, seq: null, needsResync: false };
 }

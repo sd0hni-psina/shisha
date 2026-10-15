@@ -18,11 +18,13 @@ afterEach(() => {
 });
 
 describe('ConnectionPanel', () => {
-  it('opens the hall connection on mount and closes it on unmount', () => {
+  // tech.md §9 v12, T26: the socket lives at the app level, not with this panel. Leaving the screen
+  // must not stop it for the rest of the app, which still needs it after the master leaves settings.
+  it('asks for the hall connection on mount and never stops it on unmount', () => {
     const { unmount } = render(<ConnectionPanel hallId="h1" />);
     expect(startHall).toHaveBeenCalledWith('h1');
     unmount();
-    expect(stopHall).toHaveBeenCalled();
+    expect(stopHall).not.toHaveBeenCalled();
   });
 
   it('says the link is down in words and keeps the echo button off', () => {
@@ -52,5 +54,14 @@ describe('ConnectionPanel', () => {
     expect(screen.getByText('#42')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: ru.ws.echo }));
     expect(sendEcho).toHaveBeenCalledWith(expect.objectContaining({ text: ru.ws.echoText }));
+  });
+
+  // tech.md §12 v12, T32: the WS echo type is unavailable in prod anyway (§9 v11); a button with no
+  // action would confuse the owner more than its absence.
+  it('hides the echo button in the production build', () => {
+    vi.stubEnv('PROD', true);
+    render(<ConnectionPanel hallId="h1" />);
+    expect(screen.queryByRole('button', { name: ru.ws.echo })).toBeNull();
+    vi.unstubAllEnvs();
   });
 });

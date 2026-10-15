@@ -72,6 +72,32 @@
   padding: var(--sp7);
 }
 
+.station {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp4);
+  padding: var(--sp7);
+}
+
+.stationRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp6);
+}
+
+.hint {
+  margin: 0;
+  color: var(--mu);
+  font-size: var(--fs14);
+}
+
+.diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp4);
+}
+
 .notice {
   margin: 0;
   color: var(--re);

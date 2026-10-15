@@ -6,6 +6,7 @@ import { ru } from '../i18n/ru';
 import { AppBar } from './AppBar';
 import { Badge } from './Badge';
 import { Button } from './Button';
+import buttonStyles from './Button.module.css';
 import { Card } from './Card';
 import { CodeInput, sanitizeCode } from './CodeInput';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -16,6 +17,7 @@ import { ObjectShape } from './ObjectShape';
 import { Ring } from './Ring';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
+import { isAnySheetOpen, resetSheetTrackerForTests } from './sheetTracker';
 import { Stepper } from './Stepper';
 import { TabBar } from './TabBar';
 import { TaskCard } from './TaskCard';
@@ -23,7 +25,10 @@ import { TaskRow } from './TaskRow';
 import { Toast } from './Toast';
 import { ToolButton } from './ToolButton';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSheetTrackerForTests();
+});
 
 describe('Button', () => {
   it('fires onClick once per tap', () => {
@@ -91,6 +96,17 @@ describe('Badge', () => {
     expect(screen.getByText('Просрочен')).toBeTruthy();
     expect(container.querySelector('[data-icon="alert"]')).not.toBeNull();
   });
+
+  // tech.md §12 v12, T20: a Badge with onClick becomes a <button>, its own visible words its name.
+  it('stays a plain span without onClick and becomes a button with it', () => {
+    const { rerender } = render(<Badge title="Доступно обновление" tone="accent" />);
+    expect(screen.queryByRole('button', { name: 'Доступно обновление' })).toBeNull();
+
+    const onClick = vi.fn();
+    rerender(<Badge title="Доступно обновление" tone="accent" onClick={onClick} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Доступно обновление' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('TaskCard', () => {
@@ -107,6 +123,60 @@ describe('TaskCard', () => {
     );
     expect(screen.getByText('Ерлан')).toBeTruthy();
     expect(screen.queryByRole('button', { name: ru.ui.claim })).toBeNull();
+  });
+
+  // tech.md §12 v12, P5: a self-claimed confirmable task gets «Выполнено» instead of its own name.
+  it('shows «Выполнено» instead of the name on a task the master took themselves', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TaskCard objectLabel="Стол 9" title="Стряхните угли" timeText="скоро 01:30" tone="yellow" claimedBy="Я" claimedByMe onConfirm={onConfirm} />,
+    );
+    expect(screen.queryByText('Я')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ru.hookah.confirm }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('still shows the name, not «Выполнено», without onConfirm', () => {
+    render(<TaskCard objectLabel="Стол 9" title="Стряхните угли" timeText="скоро 01:30" tone="yellow" claimedBy="Я" claimedByMe />);
+    expect(screen.getByText('Я')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ru.hookah.confirm })).toBeNull();
+  });
+
+  it('blocks «Выполнено» while its own request runs, same as «Беру»', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TaskCard
+        objectLabel="Стол 9"
+        title="Стряхните угли"
+        timeText="скоро 01:30"
+        tone="yellow"
+        claimedBy="Я"
+        claimedByMe
+        onConfirm={onConfirm}
+        confirmDisabled
+      />,
+    );
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: ru.hookah.confirm });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  // tech.md §12 v12 (P6): Station mode grows «Беру» and «Выполнено» from sm to md.
+  it('grows the claim and confirm buttons with big', () => {
+    render(<TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" onClaim={() => undefined} big />);
+    const claim = screen.getByRole('button', { name: ru.ui.claim });
+    expect(claim.className.split(' ')).toContain(buttonStyles.md);
+    cleanup();
+    render(<TaskCard objectLabel="Стол 9" title="Стряхните угли" timeText="скоро 01:30" tone="yellow" claimedBy="Я" claimedByMe onConfirm={() => undefined} big />);
+    const confirm = screen.getByRole('button', { name: ru.hookah.confirm });
+    expect(confirm.className.split(' ')).toContain(buttonStyles.md);
+  });
+
+  it('stays at sm without big', () => {
+    render(<TaskCard objectLabel="Стол 4" title="Стряхните угли" timeText="+02:10" tone="red" onClaim={() => undefined} />);
+    const claim = screen.getByRole('button', { name: ru.ui.claim });
+    expect(claim.className.split(' ')).toContain(buttonStyles.sm);
   });
 });
 
@@ -265,6 +335,27 @@ describe('CodeInput', () => {
 });
 
 describe('Sheet and ConfirmDialog', () => {
+  // tech.md §12 v12, T20: the update prompt reads this before applying a build silently.
+  it('registers itself as an open sheet while mounted open, and nothing else', () => {
+    expect(isAnySheetOpen()).toBe(false);
+    const { rerender, unmount } = render(
+      <Sheet open={false} onClose={() => undefined} title="Перенос">
+        тело
+      </Sheet>,
+    );
+    expect(isAnySheetOpen()).toBe(false);
+
+    rerender(
+      <Sheet open onClose={() => undefined} title="Перенос">
+        тело
+      </Sheet>,
+    );
+    expect(isAnySheetOpen()).toBe(true);
+
+    unmount();
+    expect(isAnySheetOpen()).toBe(false);
+  });
+
   it('renders nothing while closed', () => {
     render(
       <Sheet open={false} onClose={() => undefined} title="Перенос">
@@ -454,6 +545,19 @@ describe('HallMap', () => {
     const onViewport = vi.fn();
     render(<HallMap objects={objects} statuses={{}} fieldW={160} fieldH={100} onObjectTap={() => undefined} onViewportChange={onViewport} />);
     expect(onViewport).toHaveBeenCalledWith({ x: 0, y: 0, w: 160, h: 100 });
+  });
+
+  // tech.md §12 v12 (P7): a tiny object stays reachable past its own tiny shape, through its grown
+  // padding. The field never gets a container size in jsdom, so a client px here is a field unit.
+  it('reaches a tiny object through its grown padding, not only its own shape', () => {
+    const onTap = vi.fn();
+    const tiny = [obj({ id: 'a', x: 50, y: 50, w: 2, h: 2 })];
+    const { container } = render(<HallMap objects={tiny} statuses={{}} fieldW={160} fieldH={100} onObjectTap={onTap} />);
+    const hit = container.querySelector('rect[data-object-id="a"]');
+    expect(hit).not.toBeNull();
+    // (40, 40) sits outside the 2x2 body at (50, 50) but inside its grown --target padding.
+    fireEvent.click(hit as Element, { clientX: 40, clientY: 40 });
+    expect(onTap).toHaveBeenCalledWith('a');
   });
 });
 

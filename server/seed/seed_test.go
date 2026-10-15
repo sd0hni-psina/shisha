@@ -164,7 +164,7 @@ func TestSeedRefusesAFilledDatabaseUnlessReset(t *testing.T) {
 func TestMigrationsRunOnASeededDatabase(t *testing.T) {
 	ctx := t.Context()
 	dbURL := storetest.NewDatabase(t)
-	pool, err := store.NewPool(ctx, dbURL)
+	pool, err := store.NewPool(ctx, dbURL, store.PoolOptions{})
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	_, err = seed.Run(ctx, pool, seed.Options{Now: now})

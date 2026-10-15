@@ -28,6 +28,11 @@ export function deviceNow(): number {
  * Updates the offset from a server timestamp (`pong.server_time`, `state.snapshot.server_time`,
  * envelope `ts`). With a send stamp the server time is taken as the midpoint of the round trip,
  * which cancels symmetric network latency. Unparseable input leaves the last good offset in place.
+ *
+ * tech.md §7 v12 (T22): a one-sided estimate (no send stamp, e.g. a plain envelope's ts) is accepted
+ * only if it moves the offset forward. One message delayed longer than usual on the hall Wi-Fi would
+ * otherwise drag the offset backward and make two phones disagree on a status for a second or two.
+ * A two-sided pong estimate is trusted either way: the round trip is far less exposed to that skew.
  */
 export function syncClock(serverTimeIso: string, sentAtLocal?: number, receivedAtLocal?: number): void {
   const serverMs = parseServerTime(serverTimeIso);
@@ -39,7 +44,10 @@ export function syncClock(serverTimeIso: string, sentAtLocal?: number, receivedA
     return;
   }
   if (sentAtLocal === undefined) {
-    offsetMs = serverMs - receivedAt;
+    const oneSided = serverMs - receivedAt;
+    if (oneSided > offsetMs) {
+      offsetMs = oneSided;
+    }
     return;
   }
   // A reply stamped before its request means the device clock jumped mid-flight.

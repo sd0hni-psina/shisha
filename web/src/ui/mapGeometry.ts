@@ -216,6 +216,51 @@ export function cornerPoint(o: Rect, corner: Corner): Point {
   return { x: o.x + (o.w * (1 + sx)) / 2, y: o.y + (o.h * (1 + sy)) / 2 };
 }
 
+/** o grown about its own center to at least minPx on a side on screen (tech.md §12 v12, P7: --target). */
+export function hitRect(o: Rect, unitPx: number, minPx: number = HANDLE_HIT_PX): Rect {
+  const minUnits = minPx / unitPx;
+  const w = Math.max(o.w, minUnits);
+  const h = Math.max(o.h, minUnits);
+  return { x: o.x + o.w / 2 - w / 2, y: o.y + o.h / 2 - h / 2, w, h };
+}
+
+/** Same rotation convention as resizeFromCorner: p turned into r's own, unrotated axes. */
+function pointInRotatedRect(p: Point, r: Rect, rotationDeg: number): boolean {
+  const dx = p.x - (r.x + r.w / 2);
+  const dy = p.y - (r.y + r.h / 2);
+  const a = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+  return Math.abs(lx) <= r.w / 2 && Math.abs(ly) <= r.h / 2;
+}
+
+export type HitCandidate = { id: string; rect: Rect; rotation: number };
+
+/**
+ * Which object a tap at `point` (field units) lands on, tech.md §12 v12 (P7). Every candidate's own
+ * rect first grows to hitRect; where two grown boxes overlap, the one whose own (ungrown) center sits
+ * nearest the tap wins. Null when the tap lands on no one's grown box.
+ */
+export function pickObjectAtPoint(candidates: readonly HitCandidate[], point: Point, unitPx: number): string | null {
+  let bestId: string | null = null;
+  let bestDistSq = Infinity;
+  for (const c of candidates) {
+    if (!pointInRotatedRect(point, hitRect(c.rect, unitPx), c.rotation)) {
+      continue;
+    }
+    const cx = c.rect.x + c.rect.w / 2;
+    const cy = c.rect.y + c.rect.h / 2;
+    const distSq = (point.x - cx) ** 2 + (point.y - cy) ** 2;
+    if (distSq < bestDistSq) {
+      bestId = c.id;
+      bestDistSq = distSq;
+    }
+  }
+  return bestId;
+}
+
 /**
  * Resizes a box, possibly turned by `rotation` degrees around its center, from a corner dragged by
  * (dx, dy) field units. The opposite corner stays where it is on screen; sizes are whole units within

@@ -130,23 +130,34 @@ function decodes(check: () => unknown): boolean {
   }
 }
 
-/** Returns the envelope or null for anything outside tech.md §9. */
-export function parseEnvelope(raw: unknown): ServerEnvelope | null {
+/**
+ * Result of parsing one message. tech.md §9 v12 (T17) splits what used to be a single null outcome
+ * in two: a message whose v, type, seq, ts, venue_id and hall_id are all shaped correctly, but whose
+ * type or data this build does not recognize, means the server moved ahead of this client, not that
+ * the connection died. Anything else — not even an object, or one of those six fields missing or
+ * malformed — is the older kind of garbage, a sign to treat as a connection problem instead.
+ */
+export type ParsedEnvelope = { kind: 'ok'; envelope: ServerEnvelope } | { kind: 'stale_client' } | { kind: 'invalid' };
+
+/** Parses one message against tech.md §9. */
+export function parseEnvelope(raw: unknown): ParsedEnvelope {
   if (!isObj(raw)) {
-    return null;
+    return { kind: 'invalid' };
   }
   const { v, type, seq, ts, venue_id, hall_id, data } = raw;
-  if (v !== 1 || !isStr(type) || !SERVER_TYPES.has(type)) {
-    return null;
+  if (v !== 1 || !isStr(type)) {
+    return { kind: 'invalid' };
   }
   if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0 || !isStr(ts) || !isStr(venue_id)) {
-    return null;
+    return { kind: 'invalid' };
   }
   if (hall_id !== null && !isStr(hall_id)) {
-    return null;
+    return { kind: 'invalid' };
   }
-  if (!dataValid(type, data)) {
-    return null;
+  // The shape every message carries is intact: from here, a problem means this build is behind, not
+  // that the socket is dead.
+  if (!SERVER_TYPES.has(type) || !dataValid(type, data)) {
+    return { kind: 'stale_client' };
   }
-  return raw as ServerEnvelope;
+  return { kind: 'ok', envelope: raw as ServerEnvelope };
 }

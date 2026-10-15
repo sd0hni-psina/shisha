@@ -23,6 +23,15 @@ import (
 // dueBatch is the limit of query 1 in tech.md §7.
 const dueBatch = 200
 
+// stepDeadline and stepWarnThreshold are tech.md §7 v12 (T13): a step past the deadline aborts
+// instead of holding the one shared mutex forever, and a step past the warn threshold logs before
+// deadlines actually start slipping. Package-level vars, not consts, so step_test.go can shrink them
+// to make an ordinary fast step exceed the budget deterministically, instead of waiting out a real 5s.
+var (
+	stepDeadline      = 5 * time.Second
+	stepWarnThreshold = 500 * time.Millisecond
+)
+
 // Enqueuer queues push deliveries; push.Repository implements it.
 type Enqueuer interface {
 	EnqueueForEvent(ctx context.Context, q store.Querier, eventID, venueID string, attempt int) (int, error)
@@ -39,6 +48,9 @@ type Config struct {
 	// Writes is the lock the hookah service holds for its writes: each step keeps it from the transaction
 	// to the publish, so the room gets events in commit order (tech.md §7 v6).
 	Writes *sync.Mutex
+	// WakePush asks the push worker to run now instead of waiting out PUSH_TICK (tech.md §7 v12, T12),
+	// called after a tick that actually queued something. Optional: nil skips the wake.
+	WakePush func()
 }
 
 type Scheduler struct {
@@ -71,6 +83,12 @@ type event struct {
 	data                       any
 }
 
+// step is one of the tick's four queries, named for the slow-step warning of tech.md §7 v12.
+type step struct {
+	name string
+	run  func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error)
+}
+
 func (s *Scheduler) Run(ctx context.Context) error {
 	t := time.NewTicker(s.cfg.Tick)
 	defer t.Stop()
@@ -88,6 +106,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			s.lastTick.Store(now.UnixNano())
 			// Logged on every tick, empty ones included (slice 0 checklist): the log shows the loop is alive.
 			s.cfg.Logger.Debug("scheduler tick", "due", res.Due, "missed", res.Missed, "expired", res.Expired, "repeated", res.Repeated, "queued_pushes", res.Queued)
+			if res.Queued > 0 && s.cfg.WakePush != nil {
+				s.cfg.WakePush()
+			}
 		}
 	}
 }
@@ -96,24 +117,35 @@ func (s *Scheduler) Run(ctx context.Context) error {
 // so a client never sees a change that a rollback undid.
 func (s *Scheduler) Tick(ctx context.Context, now time.Time) (TickResult, error) {
 	var res TickResult
-	steps := []func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error){s.fireDue, s.markMissed, s.expire, s.repeat}
-	for _, step := range steps {
-		if err := s.run(ctx, step, now, &res); err != nil {
+	steps := []step{
+		{"fire_due", s.fireDue},
+		{"mark_missed", s.markMissed},
+		{"expire", s.expire},
+		{"repeat", s.repeat},
+	}
+	for _, st := range steps {
+		if err := s.run(ctx, st, now, &res); err != nil {
 			return res, fmt.Errorf("scheduler tick: %w", err)
 		}
 	}
 	return res, nil
 }
 
-func (s *Scheduler) run(ctx context.Context, step func(context.Context, pgx.Tx, time.Time, *TickResult) ([]event, error), now time.Time, res *TickResult) error {
+func (s *Scheduler) run(ctx context.Context, st step, now time.Time, res *TickResult) error {
 	s.cfg.Writes.Lock()
 	defer s.cfg.Writes.Unlock()
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, stepDeadline)
+	defer cancel()
 	var events []event
 	err := store.WithTx(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
 		var err error
-		events, err = step(ctx, tx, now, res)
+		events, err = st.run(ctx, tx, now, res)
 		return err
 	})
+	if d := time.Since(started); d > stepWarnThreshold {
+		s.cfg.Logger.Warn("scheduler step slow", "step", st.name, "duration", d)
+	}
 	if err != nil {
 		return err
 	}

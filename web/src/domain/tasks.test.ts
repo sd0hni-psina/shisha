@@ -63,6 +63,7 @@ describe('hallTasks (tech.md §7 v6)', () => {
         // A missed expire event can no longer be taken; the master finishes or replaces the hookah.
         eventId: null,
         claimedBy: null,
+        claimedByMe: false,
         confirmable: false,
       },
     ]);
@@ -75,6 +76,13 @@ describe('hallTasks (tech.md §7 v6)', () => {
     expect(task).toMatchObject({ key: 'expired:k', eventId: end.id, claimedBy: 'Тимур', confirmable: false });
   });
 
+  it('sets claimedByMe on an expired hookah too, once the taker matches staffId', () => {
+    const end = { ...ev(80, 'due', 'expire', 'Кальян отработал ресурс'), claimed_by: 's1', claimed_by_name: 'Я' };
+    const h = hookah('k', '15', [ev(75, 'due'), end], { state: 'expired' });
+    const [task] = hallTasks(objects, [h], at(81), 's1');
+    expect(task?.claimedByMe).toBe(true);
+  });
+
   it('carries the event, its taker and whether «Выполнено» applies (tech.md §12 v7)', () => {
     const taken = { ...ev(15, 'due'), claimed_by: 's2', claimed_by_name: 'Тимур' };
     const soon = ev(16, 'pending', 'custom');
@@ -85,6 +93,26 @@ describe('hallTasks (tech.md §7 v6)', () => {
       [soon.id, null, true],
       [end.id, null, false],
     ]);
+  });
+
+  // tech.md §12 v12, P5: the strip and the lists swap the taker's badge for a «Выполнено» button on
+  // a task the current master claimed themselves.
+  it('sets claimedByMe only for the event the given staffId itself claimed', () => {
+    const mine = { ...ev(15, 'due'), claimed_by: 's1', claimed_by_name: 'Я' };
+    const theirs = { ...ev(15, 'due', 'check'), claimed_by: 's2', claimed_by_name: 'Тимур' };
+    const unclaimed = ev(15, 'due', 'bowl');
+    const h = hookah('k', '15', [mine, theirs, unclaimed]);
+    expect(hallTasks(objects, [h], at(15, 30), 's1').map((t) => [t.eventId, t.claimedByMe])).toEqual([
+      [mine.id, true],
+      [theirs.id, false],
+      [unclaimed.id, false],
+    ]);
+  });
+
+  it('never sets claimedByMe when no staffId is given', () => {
+    const mine = { ...ev(15, 'due'), claimed_by: 's1', claimed_by_name: 'Я' };
+    const h = hookah('k', '15', [mine]);
+    expect(hallTasks(objects, [h], at(15, 30))[0]?.claimedByMe).toBe(false);
   });
 
   it('drops missed and confirmed events: they need no action', () => {

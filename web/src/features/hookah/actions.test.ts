@@ -44,6 +44,41 @@ describe('StartAttempt keeps its Idempotency-Key through network retries only', 
     const [first, second] = keys();
     expect(second).not.toBe(first);
   });
+
+  // tech.md §12 v12, T18: closing the sheet and reopening it for the same object makes a fresh
+  // StartAttempt instance; it must still find the key of a start that may still be in flight.
+  it('shares a pending key across instances of the same object, as a reopened sheet would', async () => {
+    const first = new StartAttempt('o1', () => `key-${(n += 1)}`);
+    let resolveFetch!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (resolveFetch = resolve)));
+    const inFlight = first.run();
+
+    // The master closed the sheet without waiting and opened it again: a fresh instance, same object.
+    const second = new StartAttempt('o1', () => `key-${(n += 1)}`);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(hookahFixture.started), { status: 200 }));
+    await second.run();
+
+    resolveFetch(new Response(JSON.stringify(hookahFixture.started), { status: 201 }));
+    await inFlight;
+
+    const [firstKey, secondKey] = keys();
+    expect(secondKey).toBe(firstKey);
+  });
+
+  it('starts a key of its own for a different object', async () => {
+    let resolveFirst!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+    const forO1 = new StartAttempt('o1', () => `key-${(n += 1)}`).run();
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(hookahFixture.started), { status: 201 }));
+    await new StartAttempt('o2', () => `key-${(n += 1)}`).run();
+
+    resolveFirst(new Response(JSON.stringify(hookahFixture.started), { status: 201 }));
+    await forO1;
+
+    const [o1Key, o2Key] = keys();
+    expect(o2Key).not.toBe(o1Key);
+  });
 });
 
 describe('failureNotice', () => {
