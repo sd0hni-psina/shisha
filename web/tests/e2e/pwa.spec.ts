@@ -217,7 +217,9 @@ test.describe('push', () => {
 test.describe('update', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'one engine is enough for the update flow; the iPhone check is manual');
 
-  test('picks up a new build and offers a reload without clearing caches', async ({ browser }) => {
+  // tech.md §12 v12, T20: a ready update no longer opens its sheet on its own, since that popped up
+  // mid-shift while the master was using the app; a floating badge waits for a tap instead.
+  test('picks up a new build, offers it from a badge, and reloads without clearing caches', async ({ browser }) => {
     const site = await serveDistCopy(distDir);
     const context = await browser.newContext({ baseURL: site.url });
     try {
@@ -232,8 +234,13 @@ test.describe('update', () => {
         await reg?.update();
       });
 
+      const badge = page.getByRole('button', { name: ru.pwa.update.badge });
+      await expect(badge).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('dialog', { name: ru.pwa.update.title })).toHaveCount(0);
+      await badge.click();
+
       const dialog = page.getByRole('dialog', { name: ru.pwa.update.title });
-      await expect(dialog).toBeVisible({ timeout: 15_000 });
+      await expect(dialog).toBeVisible();
       await dialog.getByRole('button', { name: ru.pwa.update.apply }).click();
       await page.waitForLoadState('load');
       await expect(page.getByRole('heading', { name: ru.install.title, exact: true })).toBeVisible();
