@@ -43,6 +43,10 @@ func (p StaffPatch) Empty() bool { return p.Role == nil && p.Blocked == nil && p
 // ManagesStaff reports whether the role may open the staff screen (tech.md §7 v8).
 func (r Role) ManagesStaff() bool { return r == RoleOwner || r == RoleAdmin }
 
+// SeesJoinCode reports whether the role sees the venue's real join code (tech.md §7 v13, T6):
+// rotating it is owner-only, and a master who could still read it would defeat that restriction.
+func (r Role) SeesJoinCode() bool { return r == RoleOwner || r == RoleAdmin }
+
 // ValidateStaffPatch checks the body: the owner role is never handed out, so role takes master or
 // admin; display_name follows the same trim and length rule as POST /join's (tech.md §7 v13, P10).
 // Normalized holds the trimmed name a valid patch should write; uniqueness among the venue's masters

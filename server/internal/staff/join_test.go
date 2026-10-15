@@ -46,7 +46,7 @@ func TestJoinCreatesAMasterWithASessionAndListsTheHalls(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	got := apitest.Decode[domain.JoinSession](t, rec)
-	require.Equal(t, seed.JoinCode, got.Venue.JoinCode)
+	require.Empty(t, got.Venue.JoinCode, "tech.md §7 v13: a master joining does not see the real code")
 	require.Equal(t, []string{seed.MainHall, seed.VIPHall}, []string{got.Halls[0].Name, got.Halls[1].Name})
 
 	claims, err := env.Issuer.Parse(got.AccessToken, env.Clock.Now())

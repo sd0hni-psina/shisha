@@ -88,13 +88,23 @@ func (s *Service) Me(ctx context.Context, venueID, staffID string) (domain.Me, e
 		if err != nil {
 			return err
 		}
-		me = domain.Me{Staff: member, Venue: v, Halls: halls}
+		me = domain.Me{Staff: member, Venue: redactJoinCode(v, member.Role), Halls: halls}
 		return nil
 	})
 	if err != nil {
 		return domain.Me{}, fmt.Errorf("me: %w", err)
 	}
 	return me, nil
+}
+
+// redactJoinCode blanks the venue's join code for anyone but owner and admin (tech.md §7 v13, T6,
+// replacing §11 v3's "join_code видят все роли"): GET /me, POST /join, POST /auth/login and POST
+// /auth/register all answer through this so no response path leaks it to a master.
+func redactJoinCode(v domain.Venue, role domain.Role) domain.Venue {
+	if !role.SeesJoinCode() {
+		v.JoinCode = ""
+	}
+	return v
 }
 
 // Authorize confirms that verified claims still stand (tech.md §8 v4): the member exists in the venue of
@@ -228,7 +238,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, userAgent string, addr
 		if err != nil {
 			return err
 		}
-		out = domain.JoinSession{AccessToken: tokens.Access, Venue: v, Halls: halls}
+		out = domain.JoinSession{AccessToken: tokens.Access, Venue: redactJoinCode(v, member.Role), Halls: halls}
 		refresh = tokens.Refresh
 		return nil
 	})

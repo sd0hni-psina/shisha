@@ -96,8 +96,23 @@ func TestGetMeReturnsTheMemberVenueAndHalls(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
 	require.Equal(t, "Ерлан", me.Staff.DisplayName)
 	require.Equal(t, domain.RoleMaster, me.Staff.Role)
-	require.Equal(t, seed.JoinCode, me.Venue.JoinCode)
+	require.Empty(t, me.Venue.JoinCode, "tech.md §7 v13: only owner and admin see the real code")
 	require.Equal(t, []string{seed.MainHall, seed.VIPHall}, []string{me.Halls[0].Name, me.Halls[1].Name})
+}
+
+// tech.md §7 v13, T6: owner and admin still see the real join code GET /me hides from a master.
+func TestGetMeShowsTheRealJoinCodeToOwnerAndAdmin(t *testing.T) {
+	pool, res := seeded(t)
+	a := newAPI(pool)
+	_, err := pool.Exec(t.Context(), `update staff set role = 'admin' where display_name = 'Тимур'`)
+	require.NoError(t, err)
+
+	for _, name := range []string{seed.Owner, "Тимур"} {
+		rec := a.get(t, "Bearer "+a.token(t, res.VenueID, res.Staff[name], a.now))
+		var me domain.Me
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+		require.Equal(t, seed.JoinCode, me.Venue.JoinCode, "%s should see the real code", name)
+	}
 }
 
 // Contract test of the vertical: the live response has the shape of contracts/fixtures/me.json,
