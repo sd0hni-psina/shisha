@@ -123,6 +123,43 @@ describe('TaskCard', () => {
     expect(screen.getByText('Ерлан')).toBeTruthy();
     expect(screen.queryByRole('button', { name: ru.ui.claim })).toBeNull();
   });
+
+  // tech.md §12 v12, P5: a self-claimed confirmable task gets «Выполнено» instead of its own name.
+  it('shows «Выполнено» instead of the name on a task the master took themselves', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TaskCard objectLabel="Стол 9" title="Стряхните угли" timeText="скоро 01:30" tone="yellow" claimedBy="Я" claimedByMe onConfirm={onConfirm} />,
+    );
+    expect(screen.queryByText('Я')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ru.hookah.confirm }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('still shows the name, not «Выполнено», without onConfirm', () => {
+    render(<TaskCard objectLabel="Стол 9" title="Стряхните угли" timeText="скоро 01:30" tone="yellow" claimedBy="Я" claimedByMe />);
+    expect(screen.getByText('Я')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ru.hookah.confirm })).toBeNull();
+  });
+
+  it('blocks «Выполнено» while its own request runs, same as «Беру»', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TaskCard
+        objectLabel="Стол 9"
+        title="Стряхните угли"
+        timeText="скоро 01:30"
+        tone="yellow"
+        claimedBy="Я"
+        claimedByMe
+        onConfirm={onConfirm}
+        confirmDisabled
+      />,
+    );
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: ru.hookah.confirm });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
 });
 
 describe('TaskCard claimDisabled (v8)', () => {

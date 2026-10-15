@@ -20,6 +20,8 @@ export type Task = {
   eventId: string | null;
   /** Name of the master who took the task. */
   claimedBy: string | null;
+  /** v12 (P5): whether the current master is the one who claimed it. Always false when nobody did. */
+  claimedByMe: boolean;
   /** Whether «Выполнено» applies: never to the expire event, whose answer is a finish (tech.md §7 v7). */
   confirmable: boolean;
 };
@@ -77,7 +79,7 @@ export function confirmableEvents(h: Hookah): Set<string> {
   return out;
 }
 
-function tasksOf(h: Hookah, nowMs: number): Task[] {
+function tasksOf(h: Hookah, nowMs: number, staffId: string | null): Task[] {
   const base = { objectId: h.object_id, hookahId: h.id };
   if (h.state === 'expired') {
     const expire = h.events.find((e) => e.kind === 'expire');
@@ -92,6 +94,7 @@ function tasksOf(h: Hookah, nowMs: number): Task[] {
         tone: 'red',
         eventId: takeable ? expire.id : null,
         claimedBy: takeable ? expire.claimed_by_name : null,
+        claimedByMe: takeable && staffId !== null && expire.claimed_by === staffId,
         confirmable: false,
       },
     ];
@@ -103,7 +106,16 @@ function tasksOf(h: Hookah, nowMs: number): Task[] {
   const out: Task[] = [];
   for (const e of h.events) {
     const due = ms(e.due_at);
-    const event = { key: e.id, kind: e.kind, title: e.title, deadlineMs: due, eventId: e.id, claimedBy: e.claimed_by_name, confirmable: confirmable.has(e.id) };
+    const event = {
+      key: e.id,
+      kind: e.kind,
+      title: e.title,
+      deadlineMs: due,
+      eventId: e.id,
+      claimedBy: e.claimed_by_name,
+      claimedByMe: staffId !== null && e.claimed_by === staffId,
+      confirmable: confirmable.has(e.id),
+    };
     if (e.state === 'due') {
       out.push({ ...base, ...event, tone: nowMs >= due + h.grace_sec * 1000 ? 'red' : 'yellow' });
     } else if (e.state === 'pending' && due - nowMs <= h.warn_before_sec * 1000) {
@@ -120,13 +132,14 @@ function byUrgency(labels: Map<string, string>) {
 
 /**
  * The «Требуют внимания» list: due events, pending ones within warn_before_sec, one task per expired
- * hookah, by deadline then by object label. The tab bar counter is its length.
+ * hookah, by deadline then by object label. The tab bar counter is its length. staffId decides
+ * Task.claimedByMe (v12, P5); omit it where the UI only needs the count or the taker's name.
  */
-export function hallTasks(objects: HallObject[], hookahs: Hookah[], nowMs: number): Task[] {
+export function hallTasks(objects: HallObject[], hookahs: Hookah[], nowMs: number, staffId: string | null = null): Task[] {
   const labels = serviceable(objects);
   return hookahs
     .filter((h) => labels.has(h.object_id))
-    .flatMap((h) => tasksOf(h, nowMs))
+    .flatMap((h) => tasksOf(h, nowMs, staffId))
     .sort(byUrgency(labels));
 }
 
@@ -151,6 +164,8 @@ export function upcomingTasks(objects: HallObject[], hookahs: Hookah[], tasks: T
         tone: 'neutral',
         eventId: next.id,
         claimedBy: next.claimed_by_name,
+        // «Дальше» never gets a confirm button, whoever claimed it (tech.md §12 v12, P5).
+        claimedByMe: false,
         confirmable: confirmableEvents(h).has(next.id),
       });
     }

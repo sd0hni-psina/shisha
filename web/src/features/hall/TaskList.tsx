@@ -1,7 +1,9 @@
 import type { Task } from '../../domain/tasks';
 import { formatClock } from '../../domain/countdown';
 import { ru } from '../../i18n/ru';
-import { Badge, Card, TaskRow } from '../../ui';
+import { useTaskActions } from '../hookah/actions';
+import { useOffline } from '../offline/offline';
+import { Badge, Button, Card, TaskRow } from '../../ui';
 import { deadlineText, taskTitle } from './format';
 import styles from './HallScreen.module.css';
 
@@ -18,8 +20,32 @@ function taker(task: Task) {
   return task.claimedBy === null ? undefined : <Badge title={task.claimedBy} tone="accent" icon="hand" />;
 }
 
-/** «Требуют внимания» and «Дальше» as rows (tech.md §12 v6): /hall/:hallId/tasks and the landscape side. */
+/** «Требуют внимания» и «Дальше» as rows (tech.md §12 v6): /hall/:hallId/tasks and the landscape side. */
 export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
+  const actions = useTaskActions();
+  const offline = useOffline();
+
+  // tech.md §12 v12 (P5): a self-claimed confirmable task gets «Выполнено» in the same slot a name
+  // badge would otherwise take; «Дальше» never does, since its tasks never carry claimedByMe.
+  const right = (task: Task) => {
+    if (task.claimedByMe && task.confirmable && task.eventId !== null) {
+      const eventId = task.eventId;
+      return (
+        <span onClick={(e) => e.stopPropagation()}>
+          <Button
+            title={ru.hookah.confirm}
+            onClick={() => actions.confirm(eventId)}
+            variant="ghost"
+            size="sm"
+            icon="check"
+            disabled={offline || actions.busy === `confirm:${eventId}`}
+          />
+        </span>
+      );
+    }
+    return taker(task);
+  };
+
   return (
     <>
       {tasks.length > 0 && (
@@ -33,7 +59,7 @@ export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
                 title={taskTitle(task)}
                 timeText={deadlineText(task.deadlineMs, now)}
                 tone={task.tone}
-                right={taker(task)}
+                right={right(task)}
                 onClick={() => onOpen(task.objectId)}
               />
             ))}

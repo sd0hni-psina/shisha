@@ -85,6 +85,8 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
             const eventId = task.eventId;
             // tech.md §12 v7: «Беру» on a task nobody took, the taker's name on one somebody did.
             const claim = eventId !== null && task.claimedBy === null ? () => actions.claim(eventId) : undefined;
+            // tech.md §12 v12 (P5): a task the current master claimed gets «Выполнено» instead of their own name.
+            const confirm = eventId !== null && task.claimedByMe && task.confirmable ? () => actions.confirm(eventId) : undefined;
             return (
               <TaskCard
                 key={task.key}
@@ -93,8 +95,11 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
                 timeText={deadlineText(task.deadlineMs, view.now)}
                 tone={task.tone}
                 claimedBy={task.claimedBy ?? undefined}
+                claimedByMe={task.claimedByMe}
                 onClaim={claim}
                 claimDisabled={offline || (eventId !== null && actions.busy === `claim:${eventId}`)}
+                onConfirm={confirm}
+                confirmDisabled={offline || (eventId !== null && actions.busy === `confirm:${eventId}`)}
                 onClick={() => onOpen(task.objectId)}
               />
             );

@@ -18,12 +18,17 @@ export type TaskCardProps = {
   onClaim?: () => void;
   /** v8: «Беру» stays visible but cannot be tapped while its request runs or the network is gone. */
   claimDisabled?: boolean;
+  /** v12 (P5): whether the current master is the one named in claimedBy. */
+  claimedByMe?: boolean;
+  /** v12 (P5): with claimedByMe, replaces the name badge with a «Выполнено» button. */
+  onConfirm?: () => void;
+  confirmDisabled?: boolean;
   /** v6: a tap on the card opens its object; the claim button inside does not. */
   onClick?: () => void;
 };
 
 /** Card of the "Требуют внимания" strip (tech.md §12): 236×112, tone stripe on the left. */
-export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClaim, claimDisabled, onClick }: TaskCardProps) {
+export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClaim, claimDisabled, claimedByMe, onConfirm, confirmDisabled, onClick }: TaskCardProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (onClick !== undefined && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -32,21 +37,33 @@ export function TaskCard({ objectLabel, title, timeText, tone, claimedBy, onClai
   };
   // An article with a button role, not a <button>: the card may hold its own claim button.
   const clickable = onClick === undefined ? {} : { role: 'button', tabIndex: 0, onClick, onKeyDown };
+  const action = () => {
+    if (claimedByMe === true && onConfirm !== undefined) {
+      return (
+        <span onClick={(e) => e.stopPropagation()}>
+          <Button title={ru.hookah.confirm} onClick={onConfirm} variant="ghost" size="sm" icon="check" disabled={confirmDisabled} />
+        </span>
+      );
+    }
+    if (claimedBy !== undefined) {
+      return <Badge title={claimedBy} tone="accent" icon="hand" />;
+    }
+    if (onClaim) {
+      return (
+        <span onClick={(e) => e.stopPropagation()}>
+          <Button title={ru.ui.claim} onClick={onClaim} variant="ghost" size="sm" icon="hand" disabled={claimDisabled} />
+        </span>
+      );
+    }
+    return null;
+  };
   return (
     <article className={cx(styles.card, onClick !== undefined && styles.clickable)} style={toneVars(tone)} {...clickable}>
       <h3 className={styles.object}>{objectLabel}</h3>
       <p className={styles.title}>{title}</p>
       <div className={styles.row}>
         <Badge title={timeText} tone={tone} icon={TONE_ICON[tone]} />
-        {claimedBy !== undefined ? (
-          <Badge title={claimedBy} tone="accent" icon="hand" />
-        ) : (
-          onClaim && (
-            <span onClick={(e) => e.stopPropagation()}>
-              <Button title={ru.ui.claim} onClick={onClaim} variant="ghost" size="sm" icon="hand" disabled={claimDisabled} />
-            </span>
-          )
-        )}
+        {action()}
       </div>
     </article>
   );
