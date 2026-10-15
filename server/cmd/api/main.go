@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"sort"
@@ -24,8 +25,14 @@ type app struct {
 
 // poolOptions carries the DB tuning of tech.md §14 v12 (T13) to every subcommand that opens a pool.
 func poolOptions(cfg config.Config) store.PoolOptions {
+	maxConns := cfg.DBPoolSize
+	if maxConns > math.MaxInt32 {
+		// DB_POOL_SIZE only ever needs to be a handful of connections; a value this large is a
+		// misconfiguration, not a real pool size, so it clamps instead of wrapping negative.
+		maxConns = math.MaxInt32
+	}
 	return store.PoolOptions{
-		MaxConns:         int32(cfg.DBPoolSize),
+		MaxConns:         int32(maxConns),
 		StatementTimeout: cfg.DBStatementTimeout,
 		LockTimeout:      cfg.DBLockTimeout,
 		IdleTxTimeout:    cfg.DBIdleTxTimeout,
