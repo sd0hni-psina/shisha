@@ -163,7 +163,9 @@ func TestABlockCutsOffTheMasterAndTheCode(t *testing.T) {
 
 	require.Equal(t, []kick{{venueID: f.env.Seed.VenueID, staffID: f.env.Seed.Staff[erlan], blockedInDB: true}}, f.kicks.take(),
 		"the sockets are cut off once the block is committed")
-	apitest.RequireError(t, f.do(t, http.MethodGet, "/me", erlan, nil), http.StatusForbidden, "forbidden")
+	// tech.md §7 v13, T6: a block revokes sessions too, so the guard's session lookup fails before it
+	// ever reaches the blocked check, same as any other revoked session (unauthorized, not forbidden).
+	apitest.RequireError(t, f.do(t, http.MethodGet, "/me", erlan, nil), http.StatusUnauthorized, "unauthorized")
 	join := apitest.Do(t, f.h, apitest.Request{Method: http.MethodPost, Path: "/api/v1/join",
 		Body: map[string]string{"code": seed.JoinCode, "display_name": erlan, "device_id": "device-erlan-new"}})
 	apitest.RequireError(t, join, http.StatusForbidden, "forbidden")
@@ -181,7 +183,10 @@ func TestARepeatedBlockKeepsTheFirstTimeAndCutsOffAgain(t *testing.T) {
 	require.Len(t, f.kicks.take(), 2)
 }
 
-func TestAnUnblockLetsTheMasterBackWithoutAKick(t *testing.T) {
+// tech.md §7 v13, T6: unblocking clears blocked_at and does not kick again, but it does not resurrect
+// the session the block revoked either. A lost phone that was blocked and later unblocked must still
+// rejoin by code, not simply keep working: resurrecting the old session was the audit's own finding.
+func TestAnUnblockClearsTheBlockButNotTheRevokedSession(t *testing.T) {
 	f := setupManage(t)
 	require.Equal(t, http.StatusOK, f.patch(t, seed.Owner, timur, map[string]any{"blocked": true}).Code)
 	f.kicks.take()
@@ -191,7 +196,11 @@ func TestAnUnblockLetsTheMasterBackWithoutAKick(t *testing.T) {
 	require.False(t, apitest.Decode[domain.Staff](t, rec).Blocked)
 	require.Nil(t, f.blockedAt(t, timur))
 	require.Empty(t, f.kicks.take())
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/me", timur, nil).Code, "the session lives again")
+	apitest.RequireError(t, f.do(t, http.MethodGet, "/me", timur, nil), http.StatusUnauthorized, "unauthorized")
+
+	join := apitest.Do(t, f.h, apitest.Request{Method: http.MethodPost, Path: "/api/v1/join",
+		Body: map[string]string{"code": seed.JoinCode, "display_name": timur, "device_id": "device-timur-new"}})
+	require.Equal(t, http.StatusOK, join.Code, join.Body.String(), "unblocked, a fresh join works")
 }
 
 func TestTheStaffRulesRefuseWhatTheyDoNotAllow(t *testing.T) {

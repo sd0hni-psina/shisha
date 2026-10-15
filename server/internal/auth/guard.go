@@ -41,6 +41,7 @@ func Guard(i *Issuer, now func() time.Time, members Members) func(http.Handler) 
 				return
 			}
 			c.Role = member.Role
+			c.Confirmed = member.Confirmed
 			next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), c)))
 		})
 	}

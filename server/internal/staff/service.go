@@ -266,7 +266,9 @@ func (s *Service) masterNamed(ctx context.Context, tx pgx.Tx, venueID, name stri
 	if taken {
 		return domain.Staff{}, &domain.ValidationError{Fields: map[string]string{"display_name": domain.ReasonTaken}}
 	}
-	return s.staff.Create(ctx, tx, venueID, "", name, domain.RoleMaster)
+	// A master the join code did not match waits for an administrator to confirm them (tech.md §7 v13,
+	// P10): nil leaves confirmed_at null.
+	return s.staff.Create(ctx, tx, venueID, "", name, domain.RoleMaster, nil)
 }
 
 // UpdateTheme is PATCH /me: a nil theme changes nothing and returns the member as is.
@@ -303,19 +305,20 @@ func (s *Service) List(ctx context.Context, venueID string, role domain.Role) ([
 	return all, nil
 }
 
-// Patch is PATCH /staff/{staff_id} (tech.md §7 v8, §8 v8). Checks run in the order of the contract: the
-// role of who asks, the body, the member, the staff rules. A request that writes and leaves the member
-// blocked cuts off their sockets after the commit, so a reconnect cannot slip in before the block is
-// visible to the handshake.
+// Patch is PATCH /staff/{staff_id} (tech.md §7 v8, v13, §8 v8). Checks run in the order of the
+// contract: the role of who asks, the body, the member, the staff rules, the rename collision. A
+// request that newly blocks the member revokes their sessions in the same transaction and cuts off
+// their sockets after the commit, so a reconnect cannot slip in before the block is visible.
 func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, p domain.StaffPatch) (domain.Staff, error) {
 	if !actor.Role.ManagesStaff() {
 		return domain.Staff{}, fmt.Errorf("patch staff as %s: %w", actor.Role, domain.ErrForbidden)
 	}
-	if err := domain.ValidateStaffPatch(p); err != nil {
+	p, err := domain.ValidateStaffPatch(p)
+	if err != nil {
 		return domain.Staff{}, fmt.Errorf("patch staff %s: %w", staffID, err)
 	}
 	var out domain.Staff
-	err := store.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err = store.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		target, err := s.staff.GetForUpdate(ctx, tx, actor.VenueID, staffID)
 		if err != nil {
 			return err
@@ -327,8 +330,25 @@ func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, 
 			out = target
 			return nil
 		}
+		if p.DisplayName != nil {
+			collides, err := s.nameCollides(ctx, tx, actor.VenueID, staffID, *p.DisplayName)
+			if err != nil {
+				return err
+			}
+			if collides {
+				return &domain.ValidationError{Fields: map[string]string{"display_name": domain.ReasonTaken}}
+			}
+		}
 		out, err = s.staff.Update(ctx, tx, actor.VenueID, staffID, p, s.clock())
-		return err
+		if err != nil {
+			return err
+		}
+		if out.Blocked && !target.Blocked {
+			if err := s.staff.RevokeAllSessions(ctx, tx, out.ID, s.clock()); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return domain.Staff{}, fmt.Errorf("patch staff %s: %w", staffID, err)
@@ -337,6 +357,132 @@ func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, 
 		s.kick.DisconnectStaff(actor.VenueID, out.ID)
 	}
 	return out, nil
+}
+
+// nameCollides reports whether another staff member of the venue, not merged away, already holds this
+// name without regard to case (tech.md §7 v13): a rename follows the same uniqueness POST /join
+// enforces on a new master, including across roles, so it cannot impersonate the owner or an admin.
+func (s *Service) nameCollides(ctx context.Context, tx pgx.Tx, venueID, staffID, name string) (bool, error) {
+	all, err := s.staff.ListByVenue(ctx, tx, venueID)
+	if err != nil {
+		return false, err
+	}
+	for _, m := range all {
+		if m.ID == staffID || m.MergedInto != nil {
+			continue
+		}
+		if strings.EqualFold(m.DisplayName, name) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Confirm is POST /staff/{staff_id}/confirm (tech.md §7 v13, P10): an administrator vouches for a new
+// master's identity. Already confirmed answers 200 with the member as is.
+func (s *Service) Confirm(ctx context.Context, actor auth.Claims, staffID string) (domain.Staff, error) {
+	if !actor.Role.ManagesStaff() {
+		return domain.Staff{}, fmt.Errorf("confirm staff as %s: %w", actor.Role, domain.ErrForbidden)
+	}
+	out, err := s.staff.Confirm(ctx, s.pool, actor.VenueID, staffID, s.clock())
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("confirm staff %s: %w", staffID, err)
+	}
+	return out, nil
+}
+
+// Merge is POST /staff/{staff_id}/merge (tech.md §7 v13, P10): folds a duplicate master record into
+// the surviving one, reassigning every historical reference in one transaction. A retry with the same
+// into_staff_id answers the survivor as is, without reassigning again.
+func (s *Service) Merge(ctx context.Context, actor auth.Claims, staffID string, in domain.MergeInput) (domain.Staff, error) {
+	if !actor.Role.ManagesStaff() {
+		return domain.Staff{}, fmt.Errorf("merge staff as %s: %w", actor.Role, domain.ErrForbidden)
+	}
+	intoID, err := in.Check()
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("merge staff %s: %w", staffID, err)
+	}
+	if intoID == staffID {
+		return domain.Staff{}, fmt.Errorf("merge staff %s into itself: %w", staffID,
+			&domain.ValidationError{Fields: map[string]string{domain.FieldIntoStaffID: domain.ReasonFormat}})
+	}
+	var out domain.Staff
+	var kick bool
+	err = store.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		from, err := s.staff.GetForUpdate(ctx, tx, actor.VenueID, staffID)
+		if err != nil {
+			return err
+		}
+		into, err := s.staff.GetForUpdate(ctx, tx, actor.VenueID, intoID)
+		if err != nil {
+			return err
+		}
+		if from.MergedInto != nil && *from.MergedInto == into.ID {
+			out = into
+			return nil
+		}
+		if from.MergedInto != nil || from.Role != domain.RoleMaster || into.Role != domain.RoleMaster {
+			return fmt.Errorf("merge %s (%s, merged %v) into %s (%s): %w",
+				from.ID, from.Role, from.MergedInto != nil, into.ID, into.Role, domain.ErrForbidden)
+		}
+		now := s.clock()
+		if err := s.staff.CloseOpenShift(ctx, tx, from.ID, now); err != nil {
+			return err
+		}
+		if err := s.staff.ReassignHistory(ctx, tx, from.ID, into.ID); err != nil {
+			return err
+		}
+		if err := s.staff.RevokeAllSessions(ctx, tx, from.ID, now); err != nil {
+			return err
+		}
+		if err := s.staff.SetMergedInto(ctx, tx, from.ID, into.ID, now); err != nil {
+			return err
+		}
+		kick = true
+		out, err = s.staff.GetByID(ctx, tx, actor.VenueID, into.ID)
+		return err
+	})
+	if err != nil {
+		return domain.Staff{}, fmt.Errorf("merge staff %s into %s: %w", staffID, intoID, err)
+	}
+	if kick {
+		s.kick.DisconnectStaff(actor.VenueID, staffID)
+	}
+	return out, nil
+}
+
+// Sessions is GET /staff/{staff_id}/sessions (tech.md §7 v13, T6): the live devices of a member, for
+// the staff screen's device list.
+func (s *Service) Sessions(ctx context.Context, actor auth.Claims, staffID string) ([]domain.StaffSession, error) {
+	if !actor.Role.ManagesStaff() {
+		return nil, fmt.Errorf("list sessions as %s: %w", actor.Role, domain.ErrForbidden)
+	}
+	if _, err := s.staff.GetByID(ctx, s.pool, actor.VenueID, staffID); err != nil {
+		return nil, fmt.Errorf("list sessions of %s: %w", staffID, err)
+	}
+	out, err := s.staff.ListSessions(ctx, s.pool, staffID)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions of %s: %w", staffID, err)
+	}
+	return out, nil
+}
+
+// RevokeSessions is POST /staff/{staff_id}/sessions/revoke (tech.md §7 v13, T6): every device of the
+// member signs out and returns to /join, without blocking them. Idempotent: already-revoked sessions
+// are simply not touched again.
+func (s *Service) RevokeSessions(ctx context.Context, actor auth.Claims, staffID string) error {
+	if !actor.Role.ManagesStaff() {
+		return fmt.Errorf("revoke sessions as %s: %w", actor.Role, domain.ErrForbidden)
+	}
+	target, err := s.staff.GetByID(ctx, s.pool, actor.VenueID, staffID)
+	if err != nil {
+		return fmt.Errorf("revoke sessions of %s: %w", staffID, err)
+	}
+	if err := s.staff.RevokeAllSessions(ctx, s.pool, target.ID, s.clock()); err != nil {
+		return fmt.Errorf("revoke sessions of %s: %w", staffID, err)
+	}
+	s.kick.DisconnectStaff(actor.VenueID, target.ID)
+	return nil
 }
 
 // truncate cuts s to at most n characters without splitting one.

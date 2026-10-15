@@ -49,7 +49,7 @@ func decode(w http.ResponseWriter, r *http.Request, body any) (Actor, bool) {
 			return Actor{}, false
 		}
 	}
-	return Actor{VenueID: claims.VenueID, StaffID: claims.StaffID}, true
+	return Actor{VenueID: claims.VenueID, StaffID: claims.StaffID, Confirmed: claims.Confirmed}, true
 }
 
 func reply[T any](w http.ResponseWriter, r *http.Request, status int, v T, err error) {
@@ -74,7 +74,7 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	a := Actor{VenueID: claims.VenueID, StaffID: claims.StaffID}
+	a := Actor{VenueID: claims.VenueID, StaffID: claims.StaffID, Confirmed: claims.Confirmed}
 	offsetSec, err := in.Check()
 	if err != nil {
 		httpx.WriteError(w, r, fmt.Errorf("start hookah: %w", err))

@@ -301,6 +301,15 @@ type PushState struct {
 	LastSentAt *time.Time `json:"last_sent_at"`
 }
 
+// StaffSession is one entry of GET /staff/{staff_id}/sessions (tech.md §11 v13, T6): a device, without
+// its refresh token hash.
+type StaffSession struct {
+	ID         string    `json:"id"`
+	UserAgent  *string   `json:"user_agent"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
 // HallObject is a table, bar seat or partition on a hall map (tech.md §11 HallObject).
 type HallObject struct {
 	ID       string     `json:"id"`

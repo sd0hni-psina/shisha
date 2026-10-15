@@ -48,7 +48,7 @@ func TestStaffRepositoryGetByID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, domain.Staff{
 		ID: res.Staff["Ерлан"], VenueID: res.VenueID, DisplayName: "Ерлан",
-		Role: domain.RoleMaster, Theme: domain.ThemeDark, Blocked: false,
+		Role: domain.RoleMaster, Theme: domain.ThemeDark, Blocked: false, Confirmed: true,
 	}, got)
 
 	cases := []struct {

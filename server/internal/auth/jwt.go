@@ -17,6 +17,9 @@ type Claims struct {
 	VenueID   string
 	Role      domain.Role
 	SessionID string
+	// Confirmed mirrors the staff row the guard just read (tech.md §7 v13, P10), refreshed on every
+	// request the same way Role is: a confirmation takes effect without a new token.
+	Confirmed bool
 }
 
 type tokenClaims struct {

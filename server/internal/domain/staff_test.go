@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -68,13 +69,42 @@ func TestDecideStaffPatchFollowsTheStaffRules(t *testing.T) {
 
 func TestValidateStaffPatchNeverHandsOutTheOwnerRole(t *testing.T) {
 	for _, r := range []domain.Role{domain.RoleOwner, "boss", ""} {
-		err := domain.ValidateStaffPatch(domain.StaffPatch{Role: rolePtr(r)})
+		_, err := domain.ValidateStaffPatch(domain.StaffPatch{Role: rolePtr(r)})
 		var ve *domain.ValidationError
 		require.ErrorAs(t, err, &ve, "role %q", r)
 		require.Equal(t, map[string]string{"role": domain.ReasonFormat}, ve.Fields)
 	}
 	for _, r := range []domain.Role{domain.RoleMaster, domain.RoleAdmin} {
-		require.NoError(t, domain.ValidateStaffPatch(domain.StaffPatch{Role: rolePtr(r)}))
+		_, err := domain.ValidateStaffPatch(domain.StaffPatch{Role: rolePtr(r)})
+		require.NoError(t, err)
 	}
-	require.NoError(t, domain.ValidateStaffPatch(domain.StaffPatch{Blocked: boolPtr(true)}))
+	_, err := domain.ValidateStaffPatch(domain.StaffPatch{Blocked: boolPtr(true)})
+	require.NoError(t, err)
+}
+
+func strPtr(s string) *string { return &s }
+
+// tech.md §7 v13, P10: display_name is trimmed and length-checked the same way POST /join's is.
+func TestValidateStaffPatchTrimsAndBoundsDisplayName(t *testing.T) {
+	p, err := domain.ValidateStaffPatch(domain.StaffPatch{DisplayName: strPtr("  Ерлан  ")})
+	require.NoError(t, err)
+	require.Equal(t, "Ерлан", *p.DisplayName)
+
+	_, err = domain.ValidateStaffPatch(domain.StaffPatch{DisplayName: strPtr("   ")})
+	var ve *domain.ValidationError
+	require.ErrorAs(t, err, &ve)
+	require.Equal(t, map[string]string{"display_name": domain.ReasonRequired}, ve.Fields)
+
+	_, err = domain.ValidateStaffPatch(domain.StaffPatch{DisplayName: strPtr(strings.Repeat("Г", 41))})
+	require.ErrorAs(t, err, &ve)
+	require.Equal(t, map[string]string{"display_name": domain.ReasonLength}, ve.Fields)
+}
+
+// Both an invalid role and an invalid display_name in one body report both fields at once, like every
+// other multi-field validation_failed in tech.md §8.
+func TestValidateStaffPatchReportsEveryBrokenFieldAtOnce(t *testing.T) {
+	_, err := domain.ValidateStaffPatch(domain.StaffPatch{Role: rolePtr("boss"), DisplayName: strPtr("")})
+	var ve *domain.ValidationError
+	require.ErrorAs(t, err, &ve)
+	require.Equal(t, map[string]string{"role": domain.ReasonFormat, "display_name": domain.ReasonRequired}, ve.Fields)
 }

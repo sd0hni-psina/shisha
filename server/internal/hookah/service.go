@@ -42,10 +42,13 @@ type Service struct {
 
 func NewService(cfg Config) *Service { return &Service{cfg: cfg} }
 
-// Actor is who asks: the venue and the staff member from the guard.
+// Actor is who asks: the venue and the staff member from the guard. Confirmed gates every mutation
+// below (tech.md §7 v13, P10): a staff member a join code created but nobody confirmed reads the hall
+// like anyone else but may not move anything on it.
 type Actor struct {
-	VenueID string
-	StaffID string
+	VenueID   string
+	StaffID   string
+	Confirmed bool
 }
 
 // message is one WS event to publish once the transaction that produced it has committed.
@@ -92,6 +95,9 @@ func (s *Service) current(ctx context.Context, tx pgx.Tx, hookahID string, now t
 func (s *Service) Start(ctx context.Context, a Actor, objectID, rawKey string, offsetSec int) (h domain.Hookah, created bool, err error) {
 	key, err := domain.IdempotencyKey(rawKey)
 	if err != nil {
+		return domain.Hookah{}, false, fmt.Errorf("start hookah: %w", err)
+	}
+	if err := domain.CheckConfirmed(a.Confirmed); err != nil {
 		return domain.Hookah{}, false, fmt.Errorf("start hookah: %w", err)
 	}
 	err = s.write(ctx, "start hookah", a.VenueID, func(tx pgx.Tx, now time.Time) ([]message, error) {
@@ -158,6 +164,9 @@ func (s *Service) Transfer(ctx context.Context, a Actor, hookahID string, in dom
 	if err != nil {
 		return domain.Hookah{}, fmt.Errorf("transfer hookah: %w", err)
 	}
+	if err := domain.CheckConfirmed(a.Confirmed); err != nil {
+		return domain.Hookah{}, fmt.Errorf("transfer hookah: %w", err)
+	}
 	var h domain.Hookah
 	err = s.write(ctx, "transfer hookah", a.VenueID, func(tx pgx.Tx, now time.Time) ([]message, error) {
 		live, err := s.cfg.Hookahs.Lock(ctx, tx, a.VenueID, hookahID)
@@ -208,6 +217,9 @@ func (s *Service) Transfer(ctx context.Context, a Actor, hookahID string, in dom
 func (s *Service) Finish(ctx context.Context, a Actor, hookahID string, in domain.FinishInput) (domain.Hookah, error) {
 	reason, err := in.Check()
 	if err != nil {
+		return domain.Hookah{}, fmt.Errorf("finish hookah: %w", err)
+	}
+	if err := domain.CheckConfirmed(a.Confirmed); err != nil {
 		return domain.Hookah{}, fmt.Errorf("finish hookah: %w", err)
 	}
 	var h domain.Hookah
@@ -275,6 +287,9 @@ func (s *Service) event(ctx context.Context, tx pgx.Tx, hookahID, eventID string
 // Claim is POST /service-events/{id}/claim: the first taker of a pending or due task stays (tech.md §7
 // v7). A taken or confirmed task answers as it stands and tells nobody.
 func (s *Service) Claim(ctx context.Context, a Actor, eventID string) (domain.ServiceEvent, error) {
+	if err := domain.CheckConfirmed(a.Confirmed); err != nil {
+		return domain.ServiceEvent{}, fmt.Errorf("claim event: %w", err)
+	}
 	var out domain.ServiceEvent
 	err := s.write(ctx, "claim event", a.VenueID, func(tx pgx.Tx, now time.Time) ([]message, error) {
 		live, e, err := s.task(ctx, tx, a.VenueID, eventID)
@@ -319,6 +334,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, eventID string) (domain.Se
 // done (tech.md §7 v7). Every deadline stays where it was. A confirmed task answers as it stands, so the
 // loser of a race of two masters gets the winner's confirmation, not a conflict.
 func (s *Service) Confirm(ctx context.Context, a Actor, eventID string) (domain.ServiceEvent, error) {
+	if err := domain.CheckConfirmed(a.Confirmed); err != nil {
+		return domain.ServiceEvent{}, fmt.Errorf("confirm event: %w", err)
+	}
 	var out domain.ServiceEvent
 	err := s.write(ctx, "confirm event", a.VenueID, func(tx pgx.Tx, now time.Time) ([]message, error) {
 		live, e, err := s.task(ctx, tx, a.VenueID, eventID)
