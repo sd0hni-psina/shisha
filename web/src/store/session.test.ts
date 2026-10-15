@@ -5,7 +5,7 @@ import meFixture from '../../../contracts/fixtures/me.json';
 import { getAccessToken, request, setAccessToken } from '../api/client';
 import type { AccountSession, JoinSession, Me } from '../api/types';
 import { useMeStore } from './me';
-import { REFRESH_LEAD_MS, keepSessionFresh, useSessionStore } from './session';
+import { REFRESH_LEAD_MS, keepSessionFresh, retryWhenUnreachable, useSessionStore } from './session';
 
 const api = vi.hoisted(() => ({
   join: vi.fn<(b: { code: string; display_name: string; device_id: string }) => Promise<JoinSession>>(),
@@ -177,6 +177,137 @@ describe('keepSessionFresh', () => {
       .mockResolvedValueOnce(json(401, { error: { code: 'unauthorized', message: 'x' } }));
     await expect(request('/me', {}, (u) => u)).rejects.toThrow();
     expect(useSessionStore.getState().status).toBe('anonymous');
+    stop();
+  });
+});
+
+// tech.md §19 slice 7 §7 (T19): a cold start with no network used to wait for a tap on «Повторить» forever.
+describe('retryWhenUnreachable', () => {
+  function fakeTimers() {
+    const pending: { fn: () => void; ms: number }[] = [];
+    return {
+      pending,
+      timers: {
+        setTimeout: (fn: () => void, ms: number) => pending.push({ fn, ms }) - 1,
+        clearTimeout: (id: unknown) => {
+          pending[id as number] = { fn: () => undefined, ms: -1 };
+        },
+      },
+    };
+  }
+
+  function fakeDocument() {
+    let listener: () => void = () => undefined;
+    return {
+      visibilityState: 'visible',
+      addEventListener: (_: 'visibilitychange', l: () => void) => {
+        listener = l;
+      },
+      removeEventListener: () => undefined,
+      fire: () => listener(),
+    };
+  }
+
+  function fakeWindow() {
+    let listener: () => void = () => undefined;
+    return {
+      addEventListener: (_: 'online', l: () => void) => {
+        listener = l;
+      },
+      removeEventListener: () => undefined,
+      fire: () => listener(),
+    };
+  }
+
+  const network = () => fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+  it('retries on a backoff of 1, 2, 4 then 8 seconds, capping there', async () => {
+    const { pending, timers } = fakeTimers();
+    useSessionStore.setState({ status: 'checking' });
+    const stop = retryWhenUnreachable(timers, fakeDocument(), fakeWindow());
+
+    network();
+    await useSessionStore.getState().start();
+    expect(useSessionStore.getState().status).toBe('unreachable');
+    expect(pending.at(-1)?.ms).toBe(1000);
+
+    for (const want of [2000, 4000, 8000, 8000]) {
+      network();
+      pending.at(-1)?.fn();
+      await vi.waitFor(() => expect(useSessionStore.getState().status).toBe('unreachable'));
+      expect(pending.at(-1)?.ms).toBe(want);
+    }
+    stop();
+  });
+
+  it('stops backing off and resets once the server answers', async () => {
+    const { pending, timers } = fakeTimers();
+    useSessionStore.setState({ status: 'checking' });
+    const stop = retryWhenUnreachable(timers, fakeDocument(), fakeWindow());
+
+    network();
+    await useSessionStore.getState().start();
+    network();
+    pending.at(-1)?.fn();
+    await vi.waitFor(() => expect(pending.at(-1)?.ms).toBe(2000));
+
+    fetchMock.mockResolvedValueOnce(json(401, { error: { code: 'unauthorized', message: 'x' } }));
+    pending.at(-1)?.fn();
+    await vi.waitFor(() => expect(useSessionStore.getState().status).toBe('anonymous'));
+
+    // A later outage starts the backoff over, not from where the previous one left off.
+    const before = pending.length;
+    network();
+    await useSessionStore.getState().start();
+    expect(pending.length).toBe(before + 1);
+    expect(pending.at(-1)?.ms).toBe(1000);
+    stop();
+  });
+
+  it('retries at once on "online" without waiting for the backoff timer', async () => {
+    const { timers } = fakeTimers();
+    useSessionStore.setState({ status: 'checking' });
+    const win = fakeWindow();
+    const stop = retryWhenUnreachable(timers, fakeDocument(), win);
+
+    network();
+    await useSessionStore.getState().start();
+    expect(useSessionStore.getState().status).toBe('unreachable');
+
+    fetchMock.mockResolvedValueOnce(json(401, { error: { code: 'unauthorized', message: 'x' } }));
+    win.fire();
+    await vi.waitFor(() => expect(useSessionStore.getState().status).toBe('anonymous'));
+    stop();
+  });
+
+  it('retries at once on a visible return, but not on a hidden one', async () => {
+    const { timers } = fakeTimers();
+    useSessionStore.setState({ status: 'checking' });
+    const doc = fakeDocument();
+    const stop = retryWhenUnreachable(timers, doc, fakeWindow());
+
+    network();
+    await useSessionStore.getState().start();
+
+    doc.visibilityState = 'hidden';
+    doc.fire();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    doc.visibilityState = 'visible';
+    fetchMock.mockResolvedValueOnce(json(401, { error: { code: 'unauthorized', message: 'x' } }));
+    doc.fire();
+    await vi.waitFor(() => expect(useSessionStore.getState().status).toBe('anonymous'));
+    stop();
+  });
+
+  it('does nothing to a session that is not unreachable', () => {
+    const { pending, timers } = fakeTimers();
+    useSessionStore.setState({ status: 'authenticated' });
+    const win = fakeWindow();
+    const stop = retryWhenUnreachable(timers, fakeDocument(), win);
+    win.fire();
+    expect(pending).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
     stop();
   });
 });

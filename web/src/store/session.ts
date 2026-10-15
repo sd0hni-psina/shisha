@@ -167,3 +167,71 @@ export function keepSessionFresh(
     schedule(null);
   };
 }
+
+// tech.md §19 §7 (T19): a cold start with no network used to wait for a tap on «Повторить» forever.
+const COLD_START_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
+
+type Online = {
+  addEventListener: (type: 'online', listener: () => void) => void;
+  removeEventListener: (type: 'online', listener: () => void) => void;
+};
+
+/**
+ * Retries an unreachable server on a backoff of 1, 2, 4 and 8 seconds, capping there, and at once on
+ * 'online' or a visible return. Stops backing off and resets once the session resolves either way;
+ * a component that renders only while unreachable would lose its own backoff state every time a retry
+ * briefly flips the status to 'checking', so this lives independently of any screen. Returns a stop
+ * function.
+ */
+export function retryWhenUnreachable(
+  timers: Timers = browserTimers,
+  doc: Visibility | undefined = typeof document === 'undefined' ? undefined : document,
+  win: Online | undefined = typeof window === 'undefined' ? undefined : window,
+): () => void {
+  let timer: unknown = null;
+  let attempt = 0;
+
+  const clear = () => {
+    if (timer !== null) {
+      timers.clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const retryNow = () => {
+    clear();
+    void useSessionStore.getState().start();
+  };
+
+  const unsubscribe = useSessionStore.subscribe((state, prev) => {
+    if (state.status === 'unreachable' && prev.status !== 'unreachable') {
+      const last = COLD_START_RETRY_DELAYS_MS.length - 1;
+      const delay = COLD_START_RETRY_DELAYS_MS[Math.min(attempt, last)] ?? COLD_START_RETRY_DELAYS_MS[last] ?? 8_000;
+      attempt += 1;
+      timer = timers.setTimeout(retryNow, delay);
+    } else if (state.status === 'authenticated' || state.status === 'anonymous') {
+      attempt = 0;
+      clear();
+    }
+  });
+
+  const onRetrySignal = () => {
+    if (useSessionStore.getState().status === 'unreachable') {
+      retryNow();
+    }
+  };
+  const onVisibleRetry = () => {
+    if (doc?.visibilityState === 'visible') {
+      onRetrySignal();
+    }
+  };
+  win?.addEventListener('online', onRetrySignal);
+  doc?.addEventListener('visibilitychange', onVisibleRetry);
+
+  return () => {
+    unsubscribe();
+    clear();
+    win?.removeEventListener('online', onRetrySignal);
+    doc?.removeEventListener('visibilitychange', onVisibleRetry);
+  };
+}

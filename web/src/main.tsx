@@ -12,7 +12,7 @@ import { enablePush, watchPushOnForeground } from './push/sync';
 import { router } from './routes';
 import { useHallStore } from './store/hall';
 import { useMeStore } from './store/me';
-import { keepSessionFresh, pushApi, useSessionStore } from './store/session';
+import { keepSessionFresh, pushApi, retryWhenUnreachable, useSessionStore } from './store/session';
 import { applyTheme } from './ui';
 import { currentTheme, readStoredTheme, storeTheme } from './ui/theme';
 
@@ -45,6 +45,7 @@ useSessionStore.subscribe((state, prev) => {
 
 listenForInstallPrompt();
 keepSessionFresh();
+retryWhenUnreachable();
 watchPushOnForeground(pushApi);
 void useSessionStore.getState().start();
 
