@@ -20,13 +20,14 @@ type PlanStep struct {
 // Plan is the service plan stored in venues.service_plan and hookahs.plan_snapshot
 // (tech.md §7, §11 Plan).
 type Plan struct {
-	Version         int        `json:"version"`
-	Steps           []PlanStep `json:"steps"`
-	WarnBeforeSec   int        `json:"warn_before_sec"`
-	GraceSec        int        `json:"grace_sec"`
-	MissedAfterSec  int        `json:"missed_after_sec"`
-	PushRepeatSec   int        `json:"push_repeat_sec"`
-	PushMaxAttempts int        `json:"push_max_attempts"`
+	Version          int        `json:"version"`
+	Steps            []PlanStep `json:"steps"`
+	WarnBeforeSec    int        `json:"warn_before_sec"`
+	GraceSec         int        `json:"grace_sec"`
+	MissedAfterSec   int        `json:"missed_after_sec"`
+	EscalateAfterSec int        `json:"escalate_after_sec"`
+	PushRepeatSec    int        `json:"push_repeat_sec"`
+	PushMaxAttempts  int        `json:"push_max_attempts"`
 }
 
 // MarshalJSON encodes a nil Steps as [].
@@ -57,11 +58,12 @@ func DefaultPlan() Plan {
 			{Kind: KindBowl, Title: "Замените чашу", OffsetSec: 3600},
 			{Kind: KindExpire, Title: "Кальян отработал ресурс", OffsetSec: 4800},
 		},
-		WarnBeforeSec:   60,
-		GraceSec:        120,
-		MissedAfterSec:  600,
-		PushRepeatSec:   120,
-		PushMaxAttempts: 3,
+		WarnBeforeSec:    60,
+		GraceSec:         120,
+		MissedAfterSec:   600,
+		EscalateAfterSec: 180,
+		PushRepeatSec:    120,
+		PushMaxAttempts:  3,
 	}
 }
 
@@ -69,24 +71,26 @@ func intPtr(v int) *int { return &v }
 
 // Plan limits of tech.md §7 "Ограничения плана" and §7 v8.
 const (
-	PlanVersion        = 1
-	minSteps           = 1
-	maxSteps           = 12
-	maxTitleRunes      = 120
-	minOffsetSec       = 60
-	maxOffsetSec       = 86400
-	minRepeatSec       = 120
-	maxRepeatSec       = 86400
-	minGraceSec        = 30
-	maxGraceSec        = 900
-	minWarnSec         = 0
-	maxWarnSec         = 300
-	maxMissedAfterSec  = 3600
-	minPushRepeatSec   = 60
-	maxPushRepeatSec   = 900
-	minPushMaxAttempts = 1
-	maxPushMaxAttempts = 10
-	secondDuration     = time.Second
+	PlanVersion         = 1
+	minSteps            = 1
+	maxSteps            = 12
+	maxTitleRunes       = 120
+	minOffsetSec        = 60
+	maxOffsetSec        = 86400
+	minRepeatSec        = 120
+	maxRepeatSec        = 86400
+	minGraceSec         = 30
+	maxGraceSec         = 900
+	minWarnSec          = 0
+	maxWarnSec          = 300
+	maxMissedAfterSec   = 3600
+	minEscalateAfterSec = 30
+	maxEscalateAfterSec = 3600
+	minPushRepeatSec    = 60
+	maxPushRepeatSec    = 900
+	minPushMaxAttempts  = 1
+	maxPushMaxAttempts  = 10
+	secondDuration      = time.Second
 )
 
 // Reasons of plan_invalid, details.reason of tech.md §7 v8.
@@ -105,6 +109,7 @@ const (
 	PlanReasonMissedAfter     = "missed_after_range"
 	PlanReasonPushRepeat      = "push_repeat_range"
 	PlanReasonPushAttempts    = "push_attempts_range"
+	PlanReasonEscalateAfter   = "escalate_after_range"
 )
 
 // EditsPlan reports whether the role may read and save the venue's service plan (tech.md §8 v8).
@@ -178,6 +183,9 @@ func ValidatePlan(p Plan) error {
 		return &PlanError{Reason: PlanReasonPushRepeat, Field: "push_repeat_sec"}
 	case p.PushMaxAttempts < minPushMaxAttempts || p.PushMaxAttempts > maxPushMaxAttempts:
 		return &PlanError{Reason: PlanReasonPushAttempts, Field: "push_max_attempts"}
+	case p.EscalateAfterSec < minEscalateAfterSec || p.EscalateAfterSec > maxEscalateAfterSec ||
+		p.GraceSec+p.EscalateAfterSec >= p.MissedAfterSec:
+		return &PlanError{Reason: PlanReasonEscalateAfter, Field: "escalate_after_sec"}
 	}
 	return nil
 }

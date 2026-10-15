@@ -49,7 +49,7 @@ func TestWireTypesHaveTheKeysOfTheSpec(t *testing.T) {
 		{"TransferInput", domain.TransferInput{}, sorted("to_object_id")},
 		{"FinishInput", domain.FinishInput{}, sorted("reason")},
 		{"HallState", domain.HallState{}, sorted("server_time", "hall", "plan", "objects", "hookahs", "staff_online")},
-		{"Plan", domain.Plan{}, sorted("version", "steps", "warn_before_sec", "grace_sec", "missed_after_sec", "push_repeat_sec", "push_max_attempts")},
+		{"Plan", domain.Plan{}, sorted("version", "steps", "warn_before_sec", "grace_sec", "missed_after_sec", "escalate_after_sec", "push_repeat_sec", "push_max_attempts")},
 		{"AccountSession", domain.AccountSession{}, sorted("access_token", "venue")},
 		{"JoinSession", domain.JoinSession{}, sorted("access_token", "venue", "halls")},
 		{"AccessToken", domain.AccessToken{}, sorted("access_token")},
