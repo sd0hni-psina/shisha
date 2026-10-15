@@ -83,10 +83,12 @@ const TINY_OBJECT_PX = 32;
 /**
  * The starting viewport (tech.md §12 v12, P7): fitViewport's whole-field fit, unless it would render
  * the shortest table or bar seat under TINY_OBJECT_PX, in which case the viewport instead fits the
- * height of the zone that holds every table and bar seat, centered on it. A field with a lot of empty
- * margin around a tight cluster of tables then starts already close enough to tap without a pinch
- * first. Only the very first, unzoomed view changes; zoomLimits and the "whole field" fit (landscape's
- * fit prop) keep using fitViewport itself.
+ * height of the zone that holds every table and bar seat, centered on it, capped at the same
+ * MAX_ZOOM a pinch could reach. A field with a lot of empty margin around a tight cluster of tables
+ * then starts already close enough to tap without a pinch first, but a cluster tiny next to a huge
+ * field does not start zoomed in far past what the master could ever reach by hand. Only the very
+ * first, unzoomed view changes; zoomLimits and the "whole field" fit (landscape's fit prop) keep
+ * using fitViewport itself.
  */
 export function fitViewportForTouch(fieldW: number, fieldH: number, objects: readonly ObjectFootprint[], container: Size | null): Viewport {
   const wholeField = fitViewport(fieldW, fieldH, container);
@@ -103,10 +105,18 @@ export function fitViewportForTouch(fieldW: number, fieldH: number, objects: rea
   }
   const zoneH = Math.max(1, bounds.maxY - bounds.minY);
   const zoneUnitPx = container.h / zoneH;
-  const w = container.w / zoneUnitPx;
+  let w = container.w / zoneUnitPx;
+  let h = zoneH;
+  // A cluster tiny next to a big field would otherwise zoom in far past what a pinch ever could.
+  const narrowest = wholeField.w / MAX_ZOOM;
+  if (w < narrowest) {
+    const scale = narrowest / w;
+    w *= scale;
+    h *= scale;
+  }
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cy = (bounds.minY + bounds.maxY) / 2;
-  return clampViewport({ x: cx - w / 2, y: cy - zoneH / 2, w, h: zoneH }, fieldW, fieldH);
+  return clampViewport({ x: cx - w / 2, y: cy - h / 2, w, h }, fieldW, fieldH);
 }
 
 /** Zooms by factor (>1 closer) so the anchor stays under the finger; the aspect ratio is kept. */
