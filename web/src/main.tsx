@@ -5,7 +5,6 @@ import { RouterProvider } from 'react-router';
 import './ui/fonts.css';
 import './ui/tokens.css';
 
-import { UpdatePrompt } from './features/update/UpdatePrompt';
 import { useUpdateStore } from './features/update/updateStore';
 import { listenForInstallPrompt } from './push/install';
 import { registerServiceWorker } from './push/registration';
@@ -62,6 +61,5 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <RouterProvider router={router} />
-    <UpdatePrompt />
   </StrictMode>,
 );

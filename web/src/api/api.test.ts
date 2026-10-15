@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import authFixture from '../../../contracts/fixtures/auth.json';
 import meFixture from '../../../contracts/fixtures/me.json';
-import { confirmSession, decodeAccessToken, getAccessToken, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
+import { confirmSession, decodeAccessToken, getAccessToken, isRequestInFlight, onSessionEnd, refreshAccessToken, request, setAccessToken } from './client';
 import { DecodeError, decodeAccountSession, decodeJoinSession, decodeMe } from './endpoints';
 import { ApiError, NetworkError, parseErrorBody } from './errors';
 
@@ -87,6 +87,22 @@ describe('request', () => {
   it('runs the decoder on success', async () => {
     answer(200, JSON.stringify(response));
     await expect(request('/me', {}, decodeMe)).resolves.toEqual(response);
+  });
+
+  // tech.md §12 v12, T20: the update prompt checks this before applying a build silently.
+  it('is in flight only while a request is actually running, success or failure alike', async () => {
+    let resolveFetch!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (resolveFetch = resolve)));
+    expect(isRequestInFlight()).toBe(false);
+    const pending = request('/me', {}, (u) => u);
+    expect(isRequestInFlight()).toBe(true);
+    resolveFetch(new Response('{}', { status: 200 }));
+    await pending;
+    expect(isRequestInFlight()).toBe(false);
+
+    answer(500, '{"error":{"code":"kaboom","message":"x"}}');
+    await request('/me', {}, (u) => u).catch(() => undefined);
+    expect(isRequestInFlight()).toBe(false);
   });
 });
 

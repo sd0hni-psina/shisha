@@ -16,6 +16,7 @@ import { ObjectShape } from './ObjectShape';
 import { Ring } from './Ring';
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
+import { isAnySheetOpen, resetSheetTrackerForTests } from './sheetTracker';
 import { Stepper } from './Stepper';
 import { TabBar } from './TabBar';
 import { TaskCard } from './TaskCard';
@@ -23,7 +24,10 @@ import { TaskRow } from './TaskRow';
 import { Toast } from './Toast';
 import { ToolButton } from './ToolButton';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSheetTrackerForTests();
+});
 
 describe('Button', () => {
   it('fires onClick once per tap', () => {
@@ -90,6 +94,17 @@ describe('Badge', () => {
     const { container } = render(<Badge title="Просрочен" tone="red" icon="alert" />);
     expect(screen.getByText('Просрочен')).toBeTruthy();
     expect(container.querySelector('[data-icon="alert"]')).not.toBeNull();
+  });
+
+  // tech.md §12 v12, T20: a Badge with onClick becomes a <button>, its own visible words its name.
+  it('stays a plain span without onClick and becomes a button with it', () => {
+    const { rerender } = render(<Badge title="Доступно обновление" tone="accent" />);
+    expect(screen.queryByRole('button', { name: 'Доступно обновление' })).toBeNull();
+
+    const onClick = vi.fn();
+    rerender(<Badge title="Доступно обновление" tone="accent" onClick={onClick} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Доступно обновление' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -265,6 +280,27 @@ describe('CodeInput', () => {
 });
 
 describe('Sheet and ConfirmDialog', () => {
+  // tech.md §12 v12, T20: the update prompt reads this before applying a build silently.
+  it('registers itself as an open sheet while mounted open, and nothing else', () => {
+    expect(isAnySheetOpen()).toBe(false);
+    const { rerender, unmount } = render(
+      <Sheet open={false} onClose={() => undefined} title="Перенос">
+        тело
+      </Sheet>,
+    );
+    expect(isAnySheetOpen()).toBe(false);
+
+    rerender(
+      <Sheet open onClose={() => undefined} title="Перенос">
+        тело
+      </Sheet>,
+    );
+    expect(isAnySheetOpen()).toBe(true);
+
+    unmount();
+    expect(isAnySheetOpen()).toBe(false);
+  });
+
   it('renders nothing while closed', () => {
     render(
       <Sheet open={false} onClose={() => undefined} title="Перенос">

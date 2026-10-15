@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { ru } from '../i18n/ru';
 import { IconButton } from './IconButton';
+import { markSheetOpen } from './sheetTracker';
 import styles from './Sheet.module.css';
 
 export type SheetProps = {
@@ -31,6 +32,8 @@ export function Sheet({ open, onClose, title, children, footer }: SheetProps) {
     if (!open) {
       return undefined;
     }
+    // tech.md §12 v12, T20: the update prompt checks this before applying a build silently.
+    markSheetOpen(true);
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -40,6 +43,7 @@ export function Sheet({ open, onClose, title, children, footer }: SheetProps) {
     };
     document.addEventListener('keydown', onKey);
     return () => {
+      markSheetOpen(false);
       document.removeEventListener('keydown', onKey);
       previous?.focus();
     };

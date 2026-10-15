@@ -45,6 +45,8 @@ export const ru = {
       message: 'Перезапустите приложение, чтобы перейти на неё. Кальяны и задачи не пропадут: они хранятся на сервере.',
       apply: 'Обновить',
       later: 'Позже',
+      // tech.md §12 v12, T20: the floating badge shown when an update waits but cannot apply itself yet.
+      badge: 'Обновление',
     },
     // Shown when a push arrives with a payload the app cannot read: the browser demands a visible
     // notification for every push, and the task list in the app stays the source of truth.

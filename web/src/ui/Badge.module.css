@@ -16,3 +16,10 @@
 .badge svg {
   color: var(--tone);
 }
+
+/* A <button> rendered with this class resets the user-agent button styling it would otherwise add. */
+button.badge {
+  appearance: none;
+  font-family: inherit;
+  cursor: pointer;
+}

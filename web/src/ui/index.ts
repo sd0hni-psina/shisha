@@ -18,6 +18,7 @@ export { Ring, type RingProps } from './Ring';
 export { Screen, type ScreenProps } from './Screen';
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from './SegmentedControl';
 export { Sheet, type SheetProps } from './Sheet';
+export { isAnySheetOpen, useAnySheetOpen } from './sheetTracker';
 export { Slider, type SliderProps } from './Slider';
 export { Spinner, type SpinnerProps } from './Spinner';
 export { Stat, type StatProps } from './Stat';

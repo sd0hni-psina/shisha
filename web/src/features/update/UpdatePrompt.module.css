@@ -3,3 +3,11 @@
   color: var(--mu);
   font-size: var(--fs15);
 }
+
+/* Floating over any screen (tech.md §12 v12, T20), clear of a portrait tab bar and the safe area. */
+.badge {
+  position: fixed;
+  right: var(--sp6);
+  bottom: calc(var(--tabbar) + var(--sp6) + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+}

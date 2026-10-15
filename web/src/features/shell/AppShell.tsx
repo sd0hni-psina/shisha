@@ -5,6 +5,7 @@ import { onNavigateMessage } from '../../push/notifications';
 import { Toast } from '../../ui';
 import { useHallAlerts } from '../hall/alerts';
 import { useNotice } from '../hall/notice';
+import { UpdatePrompt } from '../update/UpdatePrompt';
 import styles from './AppShell.module.css';
 
 const TOAST_MS = 4000;
@@ -36,7 +37,8 @@ function NoticeHost() {
  * Root layout route (tech.md §10 v12, T9): the banner, sound, badge and notification cleanup of
  * useHallAlerts used to live inside the hall route and only worked there. They now wrap every
  * screen, so a push or a service.due of the active hall raises its banner while the master is on the
- * profile, the plan, staff or the layout editor too.
+ * profile, the plan, staff or the layout editor too. UpdatePrompt lives here too (tech.md §12 v12,
+ * T20), for the same reason: its floating badge belongs over every screen, not a route of its own.
  */
 export default function AppShell() {
   const navigate = useNavigate();
@@ -61,6 +63,7 @@ export default function AppShell() {
     <>
       <Outlet />
       <NoticeHost />
+      <UpdatePrompt />
     </>
   );
 }

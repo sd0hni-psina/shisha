@@ -7,6 +7,14 @@ let accessToken: string | null = null;
 const tokenListeners = new Set<(token: string | null) => void>();
 const sessionEndListeners = new Set<() => void>();
 
+// tech.md §12 v12 (T20): the update prompt checks this before applying a ready build silently, so a
+// reload never cuts a request's retry or decode step short mid-flight.
+let requestsInFlight = 0;
+
+export function isRequestInFlight(): boolean {
+  return requestsInFlight > 0;
+}
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
   for (const listener of tokenListeners) {
@@ -166,24 +174,29 @@ function endSession(): void {
  * never reaches a screen (tech.md §8 v4). The /auth routes are exempt: they are the refresh itself.
  */
 export async function request<T>(path: string, init: RequestInit, decode: (u: unknown) => T): Promise<T> {
-  const sent = accessToken;
-  let answer = await send(path, init, sent);
+  requestsInFlight += 1;
+  try {
+    const sent = accessToken;
+    let answer = await send(path, init, sent);
 
-  if (answer.status === 401 && sent !== null && !path.startsWith('/auth/')) {
-    // Another request may have renewed the token while this one was in flight.
-    const renewed = accessToken !== null && accessToken !== sent ? true : await refreshAccessToken();
-    if (!renewed) {
-      endSession();
+    if (answer.status === 401 && sent !== null && !path.startsWith('/auth/')) {
+      // Another request may have renewed the token while this one was in flight.
+      const renewed = accessToken !== null && accessToken !== sent ? true : await refreshAccessToken();
+      if (!renewed) {
+        endSession();
+        throw apiError(answer);
+      }
+      answer = await send(path, init, accessToken);
+      if (answer.status === 401) {
+        endSession();
+      }
+    }
+
+    if (!answer.ok) {
       throw apiError(answer);
     }
-    answer = await send(path, init, accessToken);
-    if (answer.status === 401) {
-      endSession();
-    }
+    return decode(answer.body);
+  } finally {
+    requestsInFlight -= 1;
   }
-
-  if (!answer.ok) {
-    throw apiError(answer);
-  }
-  return decode(answer.body);
 }
