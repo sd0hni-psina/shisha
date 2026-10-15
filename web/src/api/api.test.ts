@@ -84,6 +84,28 @@ describe('request', () => {
     await expect(request('/me', {}, (u) => u)).rejects.toBeInstanceOf(NetworkError);
   });
 
+  // tech.md §12 v12, T18: a request with no answer at all must fail, not spin forever.
+  it('sends an abort signal with every request and reports its firing as NetworkError', async () => {
+    fetchMock.mockImplementationOnce((_input, init) => {
+      expect((init as globalThis.RequestInit).signal).toBeInstanceOf(AbortSignal);
+      return Promise.reject(new DOMException('The operation was aborted.', 'TimeoutError'));
+    });
+    await expect(request('/me', {}, (u) => u)).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('aborts when the caller\'s own signal fires, same as the built-in timeout', async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce((_input, init) => {
+      const signal = (init as globalThis.RequestInit).signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    });
+    const pending = request('/me', { signal: controller.signal }, (u) => u);
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(NetworkError);
+  });
+
   it('runs the decoder on success', async () => {
     answer(200, JSON.stringify(response));
     await expect(request('/me', {}, decodeMe)).resolves.toEqual(response);

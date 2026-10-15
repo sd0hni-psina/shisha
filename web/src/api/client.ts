@@ -40,9 +40,15 @@ export function onSessionEnd(listener: () => void): () => void {
 
 const BASE = '/api/v1';
 
+// tech.md §12 v12 (T18): a request with no answer at all must fail like one the server refused,
+// instead of spinning until the master gives up and retries with a stale idempotency key in a sheet
+// that may itself be gone.
+const REQUEST_TIMEOUT_MS = 12_000;
+
 export type RequestInit = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  /** Aborts the request early, such as on a component unmount; the timeout below applies either way. */
   signal?: AbortSignal;
   /** Extra request headers, such as Idempotency-Key of a hookah start (tech.md §8). */
   headers?: Record<string, string>;
@@ -65,7 +71,7 @@ async function send(path: string, init: RequestInit, token: string | null): Prom
       method: init.method ?? 'GET',
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: init.signal,
+      signal: init.signal === undefined ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : AbortSignal.any([init.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       credentials: 'same-origin',
     });
   } catch (err) {

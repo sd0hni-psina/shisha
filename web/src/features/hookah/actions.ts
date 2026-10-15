@@ -8,28 +8,36 @@ import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
 import { useNotice, type Notice } from '../hall/notice';
 
+// Pending Idempotency-Keys by object id (tech.md §12 v12, T18): kept outside any component instance,
+// so closing the sheet mid-request and reopening it for the same object still finds the key of the
+// attempt that may still be running, instead of starting a second one that collides with the first.
+const pendingStartKeys = new Map<string, string>();
+
 /**
  * One press of «Запустить кальян» (tech.md §12 v6). Its Idempotency-Key lives through retries after a
- * network error, so a start whose answer was lost never becomes a second hookah, and dies with any answer
- * of the server, so the next press is a new start.
+ * network error, including one that outlives the sheet it was pressed from, so a start whose answer
+ * was lost never becomes a second hookah; it dies with any answer of the server, so the next press on
+ * the same object is a new start.
  */
 export class StartAttempt {
-  private key: string | null = null;
-
   constructor(
     private readonly objectId: string,
     private readonly newKey: () => string = newIdempotencyKey,
   ) {}
 
   async run(): Promise<Hookah> {
-    this.key ??= this.newKey();
+    let key = pendingStartKeys.get(this.objectId);
+    if (key === undefined) {
+      key = this.newKey();
+      pendingStartKeys.set(this.objectId, key);
+    }
     try {
-      const hookah = await startHookah(this.objectId, this.key);
-      this.key = null;
+      const hookah = await startHookah(this.objectId, key);
+      pendingStartKeys.delete(this.objectId);
       return hookah;
     } catch (err) {
       if (err instanceof ApiError) {
-        this.key = null;
+        pendingStartKeys.delete(this.objectId);
       }
       throw err;
     }
