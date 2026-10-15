@@ -9,6 +9,7 @@ import { REFRESH_LOCK, withLock } from './push/lock';
 import { PUSH_MESSAGE, type PushMessage } from './push/notifications';
 import { parsePushData, parsePushPayload, resolveDeepLink, type PushAction, type PushPayload } from './push/payload';
 import { recordReceipt } from './push/receipt';
+import { handleSubscriptionChange } from './push/subscriptionchange';
 import { deviceNow } from './ws/clock';
 
 declare let self: ServiceWorkerGlobalScope;
@@ -164,4 +165,16 @@ self.addEventListener('notificationclick', (event) => {
 
 self.addEventListener('notificationclose', (event) => {
   event.waitUntil(refreshBadge());
+});
+
+// tech.md §10 v12, T11: the browser revoked the subscription on its own; replace it before the next
+// push is lost, instead of waiting for the page to notice on its next foreground return.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    handleSubscriptionChange(
+      { fetch: (input, init) => fetch(input, init), lock: (fn) => withLock(REFRESH_LOCK, fn) },
+      { oldSubscription: event.oldSubscription, newSubscription: event.newSubscription },
+      self.registration.pushManager,
+    ),
+  );
 });

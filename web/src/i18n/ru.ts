@@ -266,6 +266,8 @@ export const ru = {
     lastSent: 'Пуш отправлен',
     lastReceived: 'Пуш получен',
     never: 'Ещё не было',
+    // tech.md §10 v12, T11: shown in the hall bar in place of «Нет связи» when push is off.
+    off: 'Пуши выключены',
   },
   ws: {
     title: 'Связь с залом',

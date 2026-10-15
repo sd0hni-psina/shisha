@@ -9,7 +9,7 @@ import { UpdatePrompt } from './features/update/UpdatePrompt';
 import { useUpdateStore } from './features/update/updateStore';
 import { listenForInstallPrompt } from './push/install';
 import { registerServiceWorker } from './push/registration';
-import { enablePush } from './push/sync';
+import { enablePush, watchPushOnForeground } from './push/sync';
 import { router } from './routes';
 import { useHallStore } from './store/hall';
 import { useMeStore } from './store/me';
@@ -46,6 +46,7 @@ useSessionStore.subscribe((state, prev) => {
 
 listenForInstallPrompt();
 keepSessionFresh();
+watchPushOnForeground(pushApi);
 void useSessionStore.getState().start();
 
 registerServiceWorker({ onUpdateReady: () => useUpdateStore.getState().announce() }).catch((err: unknown) => {

@@ -9,8 +9,10 @@ import { AppBar, Badge, IconButton, SegmentedControl, TabBar, type IconName, typ
 import type { WsStatus } from '../../ws/client';
 import { OfflineBanner } from '../offline/OfflineBanner';
 import { useOffline } from '../offline/offline';
+import { PushOffBanner } from '../offline/PushOffBanner';
 import { StaleClientBanner } from '../offline/StaleClientBanner';
 import { HallPicker } from './HallPicker';
+import { usePushOff } from './usePushOff';
 
 const t = ru.hall;
 
@@ -37,6 +39,7 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
   const status = CONNECTION[connection];
   const offline = useOffline();
   const staleClient = useHallStore(selectStaleClient);
+  const pushOff = usePushOff();
   const [picking, setPicking] = useState(false);
   const switchable = (me?.halls.length ?? 0) > 1;
   const go = (v: HallViewName) => void navigate(v === 'hall' ? `/hall/${hallId}` : `/hall/${hallId}/tasks`);
@@ -67,6 +70,8 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
       <OfflineBanner show={offline} />
       {/* tech.md §9 v12, T17: shown instead of «Нет связи» when the socket is fine but the build is stale. */}
       <StaleClientBanner show={!offline && staleClient} />
+      {/* tech.md §10 v12, T11: lowest priority of the three, only once the other two are ruled out. */}
+      <PushOffBanner show={!offline && !staleClient && pushOff} />
       <HallPicker open={picking} current={hallId} onClose={() => setPicking(false)} />
     </>
   );
