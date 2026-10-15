@@ -17,7 +17,6 @@ import {
   clampViewport,
   cornerPoint,
   fitViewport,
-  fitViewportForTouch,
   hitRect,
   panByPx,
   pickObjectAtPoint,
@@ -132,9 +131,8 @@ export function HallMap({
   }, []);
 
   const fitted = fitViewport(fieldW, fieldH, size);
-  const touchFitted = fitViewportForTouch(fieldW, fieldH, objects, size);
-  const viewport = fit ? fitted : userViewport ?? touchFitted;
-  const setViewport = (update: (vp: Viewport) => Viewport) => setUserViewport((vp) => update(vp ?? touchFitted));
+  const viewport = fit || userViewport === null ? fitted : userViewport;
+  const setViewport = (update: (vp: Viewport) => Viewport) => setUserViewport((vp) => update(vp ?? fitted));
 
   useEffect(() => {
     onViewportChange?.(viewport);

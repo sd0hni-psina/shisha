@@ -11,7 +11,6 @@ import {
   clampViewport,
   cornerPoint,
   fitViewport,
-  fitViewportForTouch,
   hitRect,
   labelFontSize,
   objectLayout,
@@ -376,53 +375,6 @@ describe('angleTowards', () => {
     const b = angleBubbleCenter({ x: 0, y: 0, w: 10, h: 6 }, 90, 1);
     expect(b.x).toBeCloseTo(5 + 3 + 46, 9);
     expect(b.y).toBeCloseTo(3, 9);
-  });
-});
-
-// tech.md §12 v12 (P7): a tap target never drops under --target (44px) however small the object is.
-describe('fitViewportForTouch', () => {
-  const container = { w: 320, h: 400 };
-
-  it('matches fitViewport when every table and bar seat already renders at least 32px', () => {
-    // unitPx 2 by width; a 16-unit short side renders at exactly 32px.
-    const objects = [{ kind: 'table' as const, x: 70, y: 40, w: 20, h: 16 }];
-    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), fitViewport(FIELD_W, FIELD_H, container));
-  });
-
-  it('fits the height of the zone with the tables instead, once one would render under 32px', () => {
-    // unitPx 2 by width; a 6-unit short side would render at 12px. The raw zone fit (4.8 wide) is
-    // itself past MAX_ZOOM here, so this also exercises the clamp below — see its own test for that
-    // in isolation.
-    const objects = [{ kind: 'table' as const, x: 70, y: 40, w: 8, h: 6 }];
-    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), { x: 54, y: 18, w: 40, h: 50 });
-  });
-
-  it('bounds the zone by every table and bar seat together, and ignores partitions', () => {
-    const objects = [
-      { kind: 'table' as const, x: 70, y: 40, w: 8, h: 6 },
-      { kind: 'bar_seat' as const, x: 100, y: 60, w: 8, h: 6 },
-      { kind: 'partition' as const, x: 0, y: 0, w: FIELD_W, h: FIELD_H },
-    ];
-    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), { x: 69, y: 28, w: 40, h: 50 });
-  });
-
-  it('never zooms in closer than a pinch could, however tiny the cluster', () => {
-    // A single 2x2 table alone in the corner of a 160x100 field: the raw zone fit would be an
-    // absurd ~25x past the fitted field. MAX_ZOOM (4x) caps it instead, same as a manual pinch.
-    const objects = [{ kind: 'table' as const, x: 0, y: 0, w: 2, h: 2 }];
-    const touch = fitViewportForTouch(FIELD_W, FIELD_H, objects, container);
-    expectViewport(touch, { x: 0, y: 0, w: 40, h: 50 });
-    expect(fitViewport(FIELD_W, FIELD_H, container).w / touch.w).toBeLessThanOrEqual(MAX_ZOOM + 1e-9);
-  });
-
-  it('falls back to fitViewport with no table or bar seat to measure', () => {
-    const objects = [{ kind: 'partition' as const, x: 0, y: 0, w: FIELD_W, h: FIELD_H }];
-    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, container), fitViewport(FIELD_W, FIELD_H, container));
-  });
-
-  it('falls back to the bare field when the container has no size yet', () => {
-    const objects = [{ kind: 'table' as const, x: 70, y: 40, w: 8, h: 6 }];
-    expectViewport(fitViewportForTouch(FIELD_W, FIELD_H, objects, null), { x: 0, y: 0, w: FIELD_W, h: FIELD_H });
   });
 });
 
