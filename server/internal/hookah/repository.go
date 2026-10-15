@@ -225,12 +225,15 @@ func (r *Repository) FireDue(ctx context.Context, q store.Querier, now time.Time
 		returning id, hookah_id`, now, limit)
 }
 
-// Repeat is one push round of a due event: Attempt numbers the deliveries it queues.
+// Repeat is one push round of a due event: Attempt numbers the deliveries it queues. ClaimedBy routes
+// it exactly as push.Repository.EnqueueForEvent does (tech.md §7 v13): nil reaches on-shift masters,
+// set reaches only that staff member.
 type Repeat struct {
-	EventID  string
-	HookahID string
-	VenueID  string
-	Attempt  int
+	EventID   string
+	HookahID  string
+	VenueID   string
+	Attempt   int
+	ClaimedBy *string
 }
 
 // RepeatPushes is scheduler query 4 of tech.md §7 v7: a due event whose last push round is
@@ -253,7 +256,7 @@ func (r *Repository) RepeatPushes(ctx context.Context, q store.Querier, now time
 		  and (h.state = 'active' or (h.state = 'expired' and e.kind = 'expire'))
 		  and e.push_attempts < (h.plan_snapshot->>'push_max_attempts')::int
 		  and e.last_push_at + make_interval(secs => (h.plan_snapshot->>'push_repeat_sec')::int) <= $1
-		returning e.id, e.hookah_id, h.venue_id, e.push_attempts`, now)
+		returning e.id, e.hookah_id, h.venue_id, e.push_attempts, e.claimed_by`, now)
 	if err != nil {
 		return nil, fmt.Errorf("repeat pushes: %w", err)
 	}
@@ -261,7 +264,7 @@ func (r *Repository) RepeatPushes(ctx context.Context, q store.Querier, now time
 	var out []Repeat
 	for rows.Next() {
 		var rep Repeat
-		if err := rows.Scan(&rep.EventID, &rep.HookahID, &rep.VenueID, &rep.Attempt); err != nil {
+		if err := rows.Scan(&rep.EventID, &rep.HookahID, &rep.VenueID, &rep.Attempt, &rep.ClaimedBy); err != nil {
 			return nil, fmt.Errorf("repeat pushes: scan: %w", err)
 		}
 		out = append(out, rep)
@@ -287,6 +290,83 @@ func (r *Repository) MarkMissed(ctx context.Context, q store.Querier, now time.T
 		  and e.state = 'due'
 		  and e.due_at + make_interval(secs => (h.plan_snapshot->>'missed_after_sec')::int) <= $1
 		returning e.id, e.hookah_id`, now)
+}
+
+// redThreshold is the "has been red longer than escalate_after_sec" predicate Escalate and
+// UnclaimStale share (tech.md §7 v13, P3/P4): due_at, then grace_sec to turn red, then
+// escalate_after_sec on top of that.
+const redThreshold = `e.due_at
+	+ make_interval(secs => (h.plan_snapshot->>'grace_sec')::int)
+	+ make_interval(secs => (h.plan_snapshot->>'escalate_after_sec')::int) <= $1`
+
+// EscalationRef is one event the fifth tick step paged an on-shift admin about.
+type EscalationRef struct {
+	EventID  string
+	HookahID string
+	VenueID  string
+}
+
+// Escalate is scheduler query 5 of tech.md §7 v13 (P3): an unclaimed due event red longer than
+// escalate_after_sec gets escalated_at once, which the scheduler uses to page the venue's on-shift
+// admins. escalated_at is null makes the step idempotent, like every other scheduler query.
+func (r *Repository) Escalate(ctx context.Context, q store.Querier, now time.Time) ([]EscalationRef, error) {
+	rows, err := q.Query(ctx, `
+		with live as materialized (
+		  select id, venue_id, plan_snapshot from hookahs where state in ('active', 'expired')
+		)
+		update service_events e set escalated_at = $1
+		from live h
+		where h.id = e.hookah_id
+		  and e.state = 'due'
+		  and e.claimed_by is null
+		  and e.escalated_at is null
+		  and `+redThreshold+`
+		returning e.id, e.hookah_id, h.venue_id`, now)
+	if err != nil {
+		return nil, fmt.Errorf("escalate events: %w", err)
+	}
+	defer rows.Close()
+	var out []EscalationRef
+	for rows.Next() {
+		var ref EscalationRef
+		if err := rows.Scan(&ref.EventID, &ref.HookahID, &ref.VenueID); err != nil {
+			return nil, fmt.Errorf("escalate events: scan: %w", err)
+		}
+		out = append(out, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("escalate events: %w", err)
+	}
+	return out, nil
+}
+
+// UnclaimStale is scheduler query 6 of tech.md §7 v13 (P4): a claimed due event left unconfirmed and
+// red longer than escalate_after_sec loses its claim, so the task returns to every on-shift master
+// instead of waiting on whoever took it. The condition on claimed_by is not null makes a repeat tick
+// a no-op once the claim is already gone.
+func (r *Repository) UnclaimStale(ctx context.Context, q store.Querier, now time.Time) ([]EventRef, error) {
+	return refs(ctx, q, "unclaim stale events", `
+		with live as materialized (
+		  select id, plan_snapshot from hookahs where state in ('active', 'expired')
+		)
+		update service_events e set claimed_by = null, claimed_at = null
+		from live h
+		where h.id = e.hookah_id
+		  and e.state = 'due'
+		  and e.claimed_by is not null
+		  and `+redThreshold+`
+		returning e.id, e.hookah_id`, now)
+}
+
+// UnclaimAllOf drops staffID's claim on every open task (tech.md §7 v13, P2): a shift ending, their
+// own or an administrator's force-close, returns those tasks to everyone else on shift the same way
+// UnclaimStale does. pending is included, not just due: an early claim before due_at should not
+// outlive the shift that claimed it either.
+func (r *Repository) UnclaimAllOf(ctx context.Context, q store.Querier, staffID string) ([]EventRef, error) {
+	return refs(ctx, q, "unclaim all of "+staffID, `
+		update service_events set claimed_by = null, claimed_at = null
+		where claimed_by = $1 and state in ('pending', 'due')
+		returning id, hookah_id`, staffID)
 }
 
 // ExpireHookahs is scheduler query 3: active hookahs past expires_at become expired.

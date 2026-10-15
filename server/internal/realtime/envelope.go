@@ -27,6 +27,7 @@ const (
 	TypeServiceClaimed    = "service.claimed"
 	TypeServiceConfirmed  = "service.confirmed"
 	TypeServiceMissed     = "service.missed"
+	TypeServiceUnclaimed  = "service.unclaimed"
 	TypePlanUpdated       = "plan.updated"
 	TypeLayoutUpdated     = "layout.updated"
 	TypePong              = "pong"
@@ -115,6 +116,12 @@ type (
 		HookahID string        `json:"hookah_id"`
 		ObjectID string        `json:"object_id"`
 		Status   domain.Status `json:"status"`
+	}
+	// ServiceUnclaimedData undoes a service.claimed (tech.md §9 v13, P3/P4): a shift ending or a stale
+	// claim expiring both clear claimed_by without changing the event's state or the object's status.
+	ServiceUnclaimedData struct {
+		EventID  string `json:"event_id"`
+		HookahID string `json:"hookah_id"`
 	}
 	PlanUpdatedData struct {
 		Plan domain.Plan `json:"plan"`

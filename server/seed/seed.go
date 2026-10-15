@@ -253,6 +253,16 @@ func fill(ctx context.Context, tx pgx.Tx, now time.Time, res *Result) error {
 		}
 	}
 
+	// An open shift per master (tech.md §7 v13, P2): the mockup venue is mid-shift, not between them,
+	// so routine task pushes reach someone without every push test opening one by hand.
+	for _, name := range Masters {
+		if _, err := tx.Exec(ctx,
+			`insert into shifts (venue_id, staff_id, started_at) values ($1, $2, $3)`,
+			res.VenueID, res.Staff[name], now); err != nil {
+			return fmt.Errorf("insert shift of %s: %w", name, err)
+		}
+	}
+
 	// A session and a subscription per master, so the fake sender has someone to deliver to.
 	// The endpoints are under .invalid: no real push service ever receives them.
 	for i, name := range Masters {

@@ -23,6 +23,7 @@ import (
 	"shisha/server/internal/push"
 	"shisha/server/internal/realtime"
 	"shisha/server/internal/scheduler"
+	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/store"
 	"shisha/server/internal/venue"
@@ -137,6 +138,10 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Pool: pool, Hookahs: hookahRepo, Layout: layoutRepo, Venues: venueRepo,
 		Bus: hub, Presence: hub, Clock: time.Now, Writes: hookahWrites,
 	})
+	shiftSvc := shift.NewService(shift.Config{
+		Pool: pool, Shifts: shift.NewRepository(), Staff: staffRepo, Hookahs: hookahRepo,
+		Bus: hub, Clock: time.Now, Writes: hookahWrites,
+	})
 
 	registrars := []httpx.Registrar{
 		account.NewHandler(accountSvc, cookies),
@@ -144,6 +149,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		venue.NewHandler(venueSvc, guard),
 		layout.NewHandler(layoutSvc, guard),
 		hookah.NewHandler(hookahSvc, guard),
+		shift.NewHandler(shiftSvc, guard),
 		push.NewHandler(a.cfg.VAPIDPublicKey, push.NewService(pool, pushRepo, time.Now), guard),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,

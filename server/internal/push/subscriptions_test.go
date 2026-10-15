@@ -128,12 +128,18 @@ func TestTwoDevicesOfOneMasterGetTwoSubscriptions(t *testing.T) {
 		select count(*) from push_subscriptions ps join staff_sessions ss on ss.id = ps.session_id
 		where ss.staff_id = $1 and ps.expired_at is null`, staffIDs[0]))
 
+	// Routing by shift (tech.md §7 v13, P2) needs Дамир on shift too, same as any master who wants
+	// routine task pushes.
+	_, err := env.Pool.Exec(t.Context(), `insert into shifts (venue_id, staff_id, started_at) values ($1, $2, $3)`,
+		env.Seed.VenueID, staffIDs[0], env.Clock.Now())
+	require.NoError(t, err)
+
 	var eventID string
 	require.NoError(t, env.Pool.QueryRow(t.Context(),
 		`select id from service_events where hookah_id = $1 order by seq limit 1`, env.Seed.Hookahs["7"]).Scan(&eventID))
-	queued, err := push.NewRepository().EnqueueForEvent(t.Context(), env.Pool, eventID, env.Seed.VenueID, 1)
+	queued, err := push.NewRepository().EnqueueForEvent(t.Context(), env.Pool, eventID, env.Seed.VenueID, 1, nil)
 	require.NoError(t, err)
-	require.Equal(t, 5, queued, "three seeded masters and both devices of the new one")
+	require.Equal(t, 5, queued, "three seeded masters and both devices of the new one, all on shift")
 }
 
 func TestSubscribeErrors(t *testing.T) {
