@@ -54,8 +54,21 @@ describe('ProfileScreen', () => {
     expect(screen.getByText('Зал у окна')).toBeTruthy();
     expect(screen.getByText(ru.profile.hallSize(60, 60))).toBeTruthy();
     expect(screen.getByTestId('push')).toBeTruthy();
-    expect(screen.getByTestId('connection').textContent).toBe(me.halls[0]?.id);
     expect(getMe).toHaveBeenCalledTimes(1);
+  });
+
+  // tech.md §12 v12 (T32): the Диагностика block, ConnectionPanel inside it, is owner only — admin
+  // and master see no trace of it, not only its buttons.
+  it.each([
+    ['owner', true],
+    ['admin', false],
+    ['master', false],
+  ] as const)('shows the diagnostics block to a %s: %s', async (role, shown) => {
+    getMe.mockResolvedValue({ ...me, staff: { ...me.staff, role } });
+    renderProfile();
+    expect(await screen.findByText(ru.profile.roles[role])).toBeTruthy();
+    expect(screen.queryByText(ru.profile.diagnostics) !== null).toBe(shown);
+    expect(screen.queryByTestId('connection') !== null).toBe(shown);
   });
 
   // tech.md §12 v5: owner and admin reach the layout editor from the profile, a master does not.

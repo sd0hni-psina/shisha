@@ -235,6 +235,8 @@ export const ru = {
     station: 'Режим «Станция»',
     stationHint: 'Держит экран включённым и увеличивает кнопки «Беру» и «Выполнено». Только на этом устройстве.',
     stationStates: { on: 'Вкл', off: 'Выкл' },
+    // tech.md §12 v12 (T32): ConnectionPanel lives here, owner only.
+    diagnostics: 'Диагностика',
     halls: 'Залы',
     hallSize: (w: number, h: number) => `${w}×${h}`,
     retry: 'Повторить',

@@ -55,4 +55,13 @@ describe('ConnectionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: ru.ws.echo }));
     expect(sendEcho).toHaveBeenCalledWith(expect.objectContaining({ text: ru.ws.echoText }));
   });
+
+  // tech.md §12 v12, T32: the WS echo type is unavailable in prod anyway (§9 v11); a button with no
+  // action would confuse the owner more than its absence.
+  it('hides the echo button in the production build', () => {
+    vi.stubEnv('PROD', true);
+    render(<ConnectionPanel hallId="h1" />);
+    expect(screen.queryByRole('button', { name: ru.ws.echo })).toBeNull();
+    vi.unstubAllEnvs();
+  });
 });

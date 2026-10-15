@@ -53,6 +53,8 @@ export default function ProfileScreen() {
   const hall = me === null ? undefined : pickHall(me.halls);
   const navigate = useNavigate();
   const editsLayout = me?.staff.role === 'owner' || me?.staff.role === 'admin';
+  // tech.md §12 v12 (T32): admin and master see no trace of the block, not only its buttons.
+  const isOwner = me?.staff.role === 'owner';
 
   const themes: { value: Theme; label: string }[] = [
     { value: 'dark', label: t.themes.dark },
@@ -143,7 +145,12 @@ export default function ProfileScreen() {
               </>
             )}
             <PushPanel timeZone={me.venue.timezone} />
-            {hall !== undefined && <ConnectionPanel hallId={hall.id} />}
+            {isOwner && hall !== undefined && (
+              <section className={styles.diagnostics}>
+                <h2 className={styles.heading}>{t.diagnostics}</h2>
+                <ConnectionPanel hallId={hall.id} />
+              </section>
+            )}
             {notice !== null && (
               <p className={styles.notice} role="alert">
                 {notice}

@@ -92,6 +92,12 @@
   font-size: var(--fs14);
 }
 
+.diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp4);
+}
+
 .notice {
   margin: 0;
   color: var(--re);
