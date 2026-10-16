@@ -150,10 +150,10 @@ function Landscape({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
           <Stat value={String(stats.soon)} label={t.stats.soon} tone="yellow" />
           <Stat value={String(stats.late)} label={t.stats.late} tone="red" />
         </div>
-        {view.tasks.length === 0 && view.upcoming.length === 0 ? (
+        {view.tasks.length === 0 && view.upcoming.length === 0 && view.missed.length === 0 ? (
           <p className={styles.empty}>{t.noTasks}</p>
         ) : (
-          <TaskList tasks={view.tasks} upcoming={view.upcoming} names={view.names} now={view.now} onOpen={onOpen} />
+          <TaskList tasks={view.tasks} upcoming={view.upcoming} missed={view.missed} names={view.names} now={view.now} onOpen={onOpen} />
         )}
       </div>
     </div>

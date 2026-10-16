@@ -10,6 +10,7 @@ import styles from './HallScreen.module.css';
 type Props = {
   tasks: Task[];
   upcoming: Task[];
+  missed: Task[];
   names: Record<string, string>;
   now: number;
   onOpen: (objectId: string) => void;
@@ -20,8 +21,8 @@ function taker(task: Task) {
   return task.claimedBy === null ? undefined : <Badge title={task.claimedBy} tone="accent" icon="hand" />;
 }
 
-/** «Требуют внимания» и «Дальше» as rows (tech.md §12 v6): /hall/:hallId/tasks and the landscape side. */
-export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
+/** «Требуют внимания», «Дальше» и «Пропущено» as rows (tech.md §12 v6, v13): /hall/:hallId/tasks and the landscape side. */
+export function TaskList({ tasks, upcoming, missed, names, now, onOpen }: Props) {
   const actions = useTaskActions();
   const offline = useOffline();
 
@@ -78,6 +79,23 @@ export function TaskList({ tasks, upcoming, names, now, onOpen }: Props) {
                 timeText={formatClock(Math.max(0, task.deadlineMs - now))}
                 tone={task.tone}
                 right={taker(task)}
+                onClick={() => onOpen(task.objectId)}
+              />
+            ))}
+          </Card>
+        </section>
+      )}
+      {missed.length > 0 && (
+        <section className={styles.group}>
+          <h2 className={styles.label}>{ru.tasks.missed}</h2>
+          <Card>
+            {missed.map((task) => (
+              <TaskRow
+                key={task.key}
+                objectLabel={names[task.objectId] ?? ''}
+                title={taskTitle(task)}
+                timeText={deadlineText(task.deadlineMs, now)}
+                tone={task.tone}
                 onClick={() => onOpen(task.objectId)}
               />
             ))}

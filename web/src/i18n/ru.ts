@@ -336,6 +336,8 @@ export const ru = {
   tasks: {
     attention: 'Требуют внимания',
     next: 'Дальше',
+    // The third group of /hall/:hallId/tasks and the landscape side list, tech.md §12 v13 (P3).
+    missed: 'Пропущено',
     empty: { title: 'Задач нет', message: 'Все кальяны в порядке. Новые задачи появятся здесь.' },
   },
   // The object sheet: start, ring, timeline, transfer, finish (tech.md §12 v6).

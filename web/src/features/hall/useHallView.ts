@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { hallStats, hallTasks, objectCaption, objectStatuses, upcomingTasks } from '../../domain/tasks';
+import { hallStats, hallTasks, missedTasks, objectCaption, objectStatuses, upcomingTasks } from '../../domain/tasks';
 import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
@@ -30,6 +30,7 @@ export function useHallView() {
       hookahs,
       tasks,
       upcoming: upcomingTasks(objects, hookahs, tasks),
+      missed: missedTasks(objects, hookahs),
       stats: hallStats(objects, hookahs, now),
       statuses: objectStatuses(hookahs, now),
       badges,
