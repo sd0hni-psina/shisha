@@ -19,6 +19,7 @@ import (
 	"shisha/server/internal/httpx"
 	"shisha/server/internal/layout"
 	"shisha/server/internal/realtime"
+	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/store/storetest"
 	"shisha/server/internal/venue"
@@ -80,7 +81,7 @@ func New(t *testing.T) *Env {
 	clock := &Clock{now: Start}
 	issuer := auth.NewIssuer(Secret, AccessTTL)
 	hub := realtime.NewHub(clock.Now, slog.New(slog.DiscardHandler))
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, hub, clock.Now,
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), issuer, hub, clock.Now,
 		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	return &Env{
 		Pool:   pool,

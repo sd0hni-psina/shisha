@@ -214,6 +214,10 @@ type Staff struct {
 	MergedInto *string `json:"merged_into"`
 	// MergedIntoName is MergedInto's display_name, for the staff screen's badge; null alongside it.
 	MergedIntoName *string `json:"merged_into_name"`
+	// OnShift and ShiftStartedAt answer GET /me's "is my shift open" question (tech.md §7 v13, P2): a
+	// cold start otherwise has no way to know before the member taps a button themselves.
+	OnShift        bool       `json:"on_shift"`
+	ShiftStartedAt *time.Time `json:"shift_started_at"`
 }
 
 // Venue is the public part of a venue (tech.md §11 Venue).

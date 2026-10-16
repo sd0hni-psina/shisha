@@ -17,6 +17,7 @@ import (
 	"shisha/server/internal/httpx"
 	"shisha/server/internal/httpx/httpxtest"
 	"shisha/server/internal/layout"
+	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/venue"
 	"shisha/server/seed"
@@ -40,7 +41,7 @@ type api struct {
 func newAPI(pool *pgxpool.Pool) api {
 	now := time.Date(2026, 9, 23, 18, 0, 0, 0, time.UTC)
 	issuer := auth.NewIssuer(secret, 30*time.Minute)
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, noKick{}, func() time.Time { return now },
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), issuer, noKick{}, func() time.Time { return now },
 		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	h := staff.NewHandler(svc, auth.Guard(issuer, func() time.Time { return now }, svc), auth.RefreshCookies{Domain: "localhost", TTL: time.Hour})
 	return api{
@@ -113,6 +114,31 @@ func TestGetMeShowsTheRealJoinCodeToOwnerAndAdmin(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
 		require.Equal(t, seed.JoinCode, me.Venue.JoinCode, "%s should see the real code", name)
 	}
+}
+
+// tech.md §7 v13, P2: GET /me answers whether the caller's own shift is open, since nothing else on
+// a cold start tells a reloaded app. The owner never has a shift row at all.
+func TestGetMeReportsTheCallersOwnShift(t *testing.T) {
+	pool, res := seeded(t)
+	a := newAPI(pool)
+
+	rec := a.get(t, "Bearer "+a.token(t, res.VenueID, res.Staff["Ерлан"], a.now))
+	var me domain.Me
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+	require.True(t, me.Staff.OnShift, "the seed opens a shift for every master")
+	require.NotNil(t, me.Staff.ShiftStartedAt)
+
+	_, err := pool.Exec(t.Context(), `update shifts set ended_at = now() where staff_id = $1`, res.Staff["Ерлан"])
+	require.NoError(t, err)
+	rec = a.get(t, "Bearer "+a.token(t, res.VenueID, res.Staff["Ерлан"], a.now))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+	require.False(t, me.Staff.OnShift)
+	require.Nil(t, me.Staff.ShiftStartedAt)
+
+	rec = a.get(t, "Bearer "+a.token(t, res.VenueID, res.Staff[seed.Owner], a.now))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+	require.False(t, me.Staff.OnShift, "the owner never has a shift row")
+	require.Nil(t, me.Staff.ShiftStartedAt)
 }
 
 // Contract test of the vertical: the live response has the shape of contracts/fixtures/me.json,

@@ -18,6 +18,7 @@ import (
 	"shisha/server/internal/domain"
 	"shisha/server/internal/httpx/httpxtest"
 	"shisha/server/internal/layout"
+	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/venue"
 	"shisha/server/seed"
@@ -72,7 +73,7 @@ func setupManage(t *testing.T) *manageFixture {
 	t.Helper()
 	env := apitest.New(t)
 	kicks := &kickLog{pool: env.Pool, t: t}
-	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), env.Issuer, kicks, env.Clock.Now,
+	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), env.Issuer, kicks, env.Clock.Now,
 		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	_, err := env.Pool.Exec(t.Context(), `update staff set role = 'admin' where id = $1`, env.Seed.Staff[aigerim])
 	require.NoError(t, err)

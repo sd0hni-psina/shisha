@@ -16,6 +16,7 @@ import (
 	"shisha/server/internal/apitest"
 	"shisha/server/internal/httpx"
 	"shisha/server/internal/layout"
+	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/venue"
 	"shisha/server/seed"
@@ -190,7 +191,7 @@ func TestJoinFailureCeilingWarnsOncePerMinute(t *testing.T) {
 	env := apitest.New(t)
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), env.Issuer, env.Hub, env.Clock.Now,
+	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), env.Issuer, env.Hub, env.Clock.Now,
 		staff.NewJoinLimits(true, logger))
 	h := env.Router(staff.NewHandler(svc, env.Guard, env.Cookies))
 	warnings := func() int { return strings.Count(logs.String(), `"msg":"join failures over ceiling"`) }
@@ -221,7 +222,7 @@ func TestJoinFailureCeilingWarnsOncePerMinute(t *testing.T) {
 // tech.md §14 v10: ADDR_LIMITS=off drops the address limit; the device limit stays.
 func TestJoinWithAddressLimitsOff(t *testing.T) {
 	env := apitest.New(t)
-	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), env.Issuer, env.Hub, env.Clock.Now,
+	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), env.Issuer, env.Hub, env.Clock.Now,
 		staff.NewJoinLimits(false, slog.New(slog.DiscardHandler)))
 	h := env.Router(staff.NewHandler(svc, env.Guard, env.Cookies))
 	failJoins(t, h, 15, client)

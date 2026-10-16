@@ -27,6 +27,7 @@ type Service struct {
 	staff  *Repository
 	venues *venue.Repository
 	layout *layout.Repository
+	shifts ShiftReader
 	issuer *auth.Issuer
 	kick   Disconnector
 	clock  func() time.Time
@@ -38,8 +39,15 @@ type Disconnector interface {
 	DisconnectStaff(venueID, staffID string)
 }
 
-func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, issuer *auth.Issuer, kick Disconnector, clock func() time.Time, limits *JoinLimits) *Service {
-	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, issuer: issuer, kick: kick, clock: clock, limits: limits}
+// ShiftReader answers GET /me's on_shift and shift_started_at (tech.md §7 v13, P2); shift.Repository
+// implements it. Declared here, not imported from the shift package, so staff and shift do not import
+// each other: shift.Service already depends on staff.Repository for POST /staff/{id}/shift/end.
+type ShiftReader interface {
+	Open(ctx context.Context, q store.Querier, staffID string) (domain.Shift, bool, error)
+}
+
+func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, shifts ShiftReader, issuer *auth.Issuer, kick Disconnector, clock func() time.Time, limits *JoinLimits) *Service {
+	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, shifts: shifts, issuer: issuer, kick: kick, clock: clock, limits: limits}
 }
 
 // JoinLimits are the in-memory join counters of tech.md §7 v10, shared by every POST /join of the process.
@@ -79,6 +87,11 @@ func (s *Service) Me(ctx context.Context, venueID, staffID string) (domain.Me, e
 		member, err := s.member(ctx, tx, venueID, staffID)
 		if err != nil {
 			return err
+		}
+		if open, found, err := s.shifts.Open(ctx, tx, staffID); err != nil {
+			return err
+		} else if found {
+			member.OnShift, member.ShiftStartedAt = true, &open.StartedAt
 		}
 		v, err := s.venues.GetByID(ctx, tx, venueID)
 		if err != nil {

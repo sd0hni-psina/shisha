@@ -37,7 +37,7 @@ func TestWireTypesHaveTheKeysOfTheSpec(t *testing.T) {
 		v    any
 		want []string
 	}{
-		{"Staff", domain.Staff{}, sorted("id", "venue_id", "display_name", "role", "theme", "blocked", "confirmed", "merged_into", "merged_into_name")},
+		{"Staff", domain.Staff{}, sorted("id", "venue_id", "display_name", "role", "theme", "blocked", "confirmed", "merged_into", "merged_into_name", "on_shift", "shift_started_at")},
 		{"Venue", domain.Venue{}, sorted("id", "name", "join_code", "timezone")},
 		{"Hall", domain.Hall{}, sorted("id", "venue_id", "name", "field_w", "field_h", "sort_order")},
 		{"Me", domain.Me{}, sorted("staff", "venue", "halls")},

@@ -974,6 +974,7 @@ returning e.id, e.hookah_id, e.push_attempts;
 
 Смена, P2. Таблица `shifts` хранит, кто и когда работал: `shifts_open_staff_key` держит не больше одной открытой смены на сотрудника. Смену открывают и закрывают `master` и `admin`; `owner` в ней не участвует.
 
+- `Staff` получает `on_shift: bool` и `shift_started_at: timestamptz | null`: холодный старт приложения иначе не знает, открыта ли смена, пока мастер не нажмёт кнопку сам. Поле живёт на `GET /me` рядом с `confirmed` и `blocked`, которые туда уже носит та же запись; отдельного эндпоинта на чтение смены нет.
 - `POST /shifts/start` открывает смену сотруднику из токена. Открытая смена уже есть → ответ 200 с ней же, без новой строки: конфликт по частичному индексу делает старт идемпотентным.
 - `POST /shifts/end` закрывает открытую смену сотрудника из токена, `ended_by` остаётся `null`. Открытой смены нет → ответ 200 с последней закрытой сменой сотрудника, а если сотрудник ни разу не открывал смену — `not_found`: оба исхода идемпотентны при повторе с потерянным ответом.
 - `POST /staff/{staff_id}/shift/end`, роли `owner` и `admin`: закрывает забытую смену другого сотрудника, `ended_by` хранит, кто закрыл. Открытой смены нет → те же правила идемпотентности, что у `/shifts/end`.
@@ -1658,11 +1659,12 @@ export type StaffSession = { id: string; user_agent: string | null; created_at: 
 // POST /objects/{object_id}/hookah
 export type StartHookahInput = { started_offset_sec?: number };
 
-// Staff из раздела 3 получает признаки подтверждения и объединения (P10)
+// Staff из раздела 3 получает признаки подтверждения, объединения и текущей смены (P10, P2)
 export type Staff = {
   id: string; venue_id: string; display_name: string;
   role: Role; theme: Theme; blocked: boolean;
   confirmed: boolean; merged_into: string | null; merged_into_name: string | null;
+  on_shift: boolean; shift_started_at: string | null;
 };
 
 // Hookah из v6 получает сдвиг запуска (P8)
