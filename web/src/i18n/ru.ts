@@ -309,6 +309,17 @@ export const ru = {
     occupied: (n: number, total: number) => `${n}/${total}`,
     // Caption under an object on the map, tech.md §7 v6: "18м" from the start, "+2м" overdue.
     caption: (minutes: number, overdue: boolean) => `${overdue ? '+' : ''}${minutes}м`,
+    // The hall bar shift badge, tech.md §12 v13 (P2).
+    shift: {
+      start: 'Начать смену',
+      onSince: (time: string) => `На смене с ${time}`,
+      pending: 'Ожидает подтверждения',
+      endTitle: 'Закончить смену?',
+      endMessage: 'Задачи, которые вы взяли, станут свободными для остальных.',
+      endConfirm: 'Закончить смену',
+    },
+    // The hall bar missed-count badge, tech.md §12 v13 (P3).
+    missed: (n: number) => `Пропущено ${n}`,
     // The in-app banner of a new task while the app is open (tech.md §10 v7).
     alert: (object: string, task: string) => `${object} · ${task}`,
     alertOpen: 'Открыть',

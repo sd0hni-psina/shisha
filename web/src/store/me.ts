@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 import { getMe, patchMe } from '../api/endpoints';
-import type { Me, Theme } from '../api/types';
+import type { Me, Shift, Theme } from '../api/types';
 
 export type MeStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -14,6 +14,8 @@ type MeState = {
   setTheme: (theme: Theme) => Promise<void>;
   /** Puts the code POST /venues/current/rotate-code answered into the venue (tech.md §12 v8). */
   setJoinCode: (code: string) => void;
+  /** Puts the answer of POST /shifts/start or /shifts/end into the member (tech.md §7 v13, P2). */
+  setShift: (shift: Shift) => void;
   /** Forgets the member: another login must not see the previous one. */
   reset: () => void;
 };
@@ -65,6 +67,14 @@ export const useMeStore = create<MeState>((set, get) => ({
     if (me !== null) {
       set({ me: { ...me, venue: { ...me.venue, join_code: code } } });
     }
+  },
+  setShift: (shift) => {
+    const me = get().me;
+    if (me === null) {
+      return;
+    }
+    const open = shift.ended_at === null;
+    set({ me: { ...me, staff: { ...me.staff, on_shift: open, shift_started_at: open ? shift.started_at : null } } });
   },
   reset: () => set({ status: 'idle', me: null, error: null }),
 }));

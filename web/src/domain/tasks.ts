@@ -194,6 +194,23 @@ export function hallStats(objects: HallObject[], hookahs: Hookah[], nowMs: numbe
   return stats;
 }
 
+/**
+ * Count of missed events across every live hookah, for the hall bar's «Пропущено N» badge (tech.md
+ * §12 v13, P3). A missed event stays missed for the rest of the hookah's life, so unlike hallStats
+ * this needs no nowMs: the server already decided which events are missed.
+ */
+export function missedCount(hookahs: Hookah[]): number {
+  let n = 0;
+  for (const h of hookahs) {
+    for (const e of h.events) {
+      if (e.state === 'missed') {
+        n += 1;
+      }
+    }
+  }
+  return n;
+}
+
 export type ObjectCaption = { minutes: number; overdue: boolean };
 
 /**
