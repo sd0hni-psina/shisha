@@ -8,7 +8,7 @@ import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
 import { selectHall, selectHookahs, selectObjects } from '../../store/selectors';
-import { Badge, Button, Card, Icon, Ring, Sheet, STATUS_ICON, statusTone, statusWord, TaskRow, useServerSecond, type Tone } from '../../ui';
+import { Badge, Button, Card, Icon, Ring, SegmentedControl, Sheet, STATUS_ICON, statusTone, statusWord, TaskRow, useServerSecond, type Tone } from '../../ui';
 import { deadlineText, objectName, taskTitle } from '../hall/format';
 import { useNotice } from '../hall/notice';
 import { useOffline } from '../offline/offline';
@@ -22,6 +22,8 @@ const t = ru.hookah;
 const REASONS: FinishReason[] = ['guest_left', 'replaced', 'mistake', 'shift_end'];
 
 type Mode = 'main' | 'transfer' | 'finish';
+// tech.md §12 v13 (P8): "Сейчас" by default, seconds the body of POST /objects/:id/hookah carries.
+type StartOffset = '0' | '120' | '300';
 
 type Props = { hallId: string; objectId: string; onClose: () => void };
 
@@ -59,6 +61,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   const show = useNotice((s) => s.show);
   const [mode, setMode] = useState<Mode>('main');
   const [busy, setBusy] = useState<string | null>(null);
+  const [startOffset, setStartOffset] = useState<StartOffset>('0');
   // tech.md §12 v8: no mutation while the link is down; reading the sheet still works.
   const offline = useOffline();
   const attempt = useMemo(() => new StartAttempt(object.id), [object.id]);
@@ -67,7 +70,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   const start = async (): Promise<boolean> => {
     setBusy('start');
     try {
-      apply(await attempt.run());
+      apply(await attempt.run(Number(startOffset)));
       return true;
     } catch (err) {
       show(failureNotice(err, () => void start()));
@@ -129,7 +132,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
           )
         }
       >
-        {hookah === undefined ? <FreeBody object={object} /> : <LiveBody object={object} hookah={hookah} />}
+        {hookah === undefined ? <FreeBody object={object} startOffset={startOffset} onStartOffset={setStartOffset} /> : <LiveBody object={object} hookah={hookah} />}
       </Sheet>
     );
   }
@@ -162,11 +165,20 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   );
 }
 
-function FreeBody({ object }: { object: HallObject }) {
+const START_OFFSETS: { value: StartOffset; label: string }[] = [
+  { value: '0', label: t.startOffset.now },
+  { value: '120', label: t.startOffset.back2 },
+  { value: '300', label: t.startOffset.back5 },
+];
+
+function FreeBody({ object, startOffset, onStartOffset }: { object: HallObject; startOffset: StartOffset; onStartOffset: (v: StartOffset) => void }) {
   return (
-    <div className={styles.facts}>
-      <Badge title={statusWord('free')} tone="neutral" />
-      <Badge title={t.seats(object.seats)} tone="neutral" icon="user" />
+    <div className={styles.stack}>
+      <div className={styles.facts}>
+        <Badge title={statusWord('free')} tone="neutral" />
+        <Badge title={t.seats(object.seats)} tone="neutral" icon="user" />
+      </div>
+      <SegmentedControl options={START_OFFSETS} value={startOffset} onChange={onStartOffset} />
     </div>
   );
 }

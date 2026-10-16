@@ -65,6 +65,16 @@ describe('StartAttempt keeps its Idempotency-Key through network retries only', 
     expect(secondKey).toBe(firstKey);
   });
 
+  // tech.md §7 v13, P8: the body carries the backdate the master picked, 0 ("Сейчас") by default.
+  it('sends the chosen offset in the body, 0 when the caller gives none', async () => {
+    const bodies = () => fetchMock.mock.calls.map((c) => JSON.parse(c[1]?.body as string) as { started_offset_sec: number });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(hookahFixture.started), { status: 201 }));
+    await attempt().run(120);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(hookahFixture.started), { status: 201 }));
+    await new StartAttempt('o2', () => `key-${(n += 1)}`).run();
+    expect(bodies().map((b) => b.started_offset_sec)).toEqual([120, 0]);
+  });
+
   it('starts a key of its own for a different object', async () => {
     let resolveFirst!: (res: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));

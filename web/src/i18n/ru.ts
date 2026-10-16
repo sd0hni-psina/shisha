@@ -346,6 +346,8 @@ export const ru = {
     seats: (n: number) => `${n} ${plural(n, 'место', 'места', 'мест')}`,
     start: 'Запустить кальян',
     started: 'Кальян запущен',
+    // The backdate control over «Запустить кальян», tech.md §12 v13 (P8).
+    startOffset: { now: 'Сейчас', back2: '2 мин назад', back5: '5 мин назад' },
     transfer: 'Перенести',
     finish: 'Завершить',
     ringLeft: 'до конца кальяна',
