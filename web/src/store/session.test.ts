@@ -15,6 +15,13 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../api/endpoints', () => api);
 
+const push = vi.hoisted(() => ({
+  closeNotifications: vi.fn<(shouldClose: (d: unknown) => boolean) => Promise<number>>(),
+  clearBadge: vi.fn<() => Promise<boolean>>(),
+}));
+vi.mock('../push/notifications', () => ({ closeNotifications: push.closeNotifications }));
+vi.mock('../push/registration', () => ({ clearBadge: push.clearBadge }));
+
 const joined = (authFixture as { join: JoinSession }).join;
 const me = (meFixture as { response: Me }).response;
 const fetchMock = vi.fn<typeof fetch>();
@@ -34,6 +41,8 @@ afterEach(() => {
   vi.useRealTimers();
   fetchMock.mockReset();
   Object.values(api).forEach((m) => m.mockReset());
+  push.closeNotifications.mockReset();
+  push.clearBadge.mockReset();
 });
 
 describe('session start', () => {
@@ -79,6 +88,29 @@ describe('join and logout', () => {
     expect(getAccessToken()).toBeNull();
     expect(useSessionStore.getState().status).toBe('anonymous');
     expect(useMeStore.getState().me).toBeNull();
+  });
+
+  // tech.md §12 v13, T6: the device must show nothing of a session already gone, even before the
+  // server confirms the logout.
+  it('clears shown notifications and the app badge before the server call', async () => {
+    const order: string[] = [];
+    push.closeNotifications.mockImplementation(() => {
+      order.push('notifications');
+      return Promise.resolve(0);
+    });
+    push.clearBadge.mockImplementation(() => {
+      order.push('badge');
+      return Promise.resolve(true);
+    });
+    api.logout.mockImplementation(() => {
+      order.push('server');
+      return Promise.resolve();
+    });
+    setAccessToken('t');
+    useSessionStore.setState({ status: 'authenticated' });
+    await useSessionStore.getState().logout();
+    expect(order).toEqual(['notifications', 'badge', 'server']);
+    expect(push.closeNotifications).toHaveBeenCalled();
   });
 });
 
