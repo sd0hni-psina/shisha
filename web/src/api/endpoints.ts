@@ -100,6 +100,8 @@ export function decodeStaff(u: unknown): Staff {
     confirmed: bool(o, 'confirmed', 'staff'),
     merged_into: nullableStr(o, 'merged_into', 'staff'),
     merged_into_name: nullableStr(o, 'merged_into_name', 'staff'),
+    on_shift: bool(o, 'on_shift', 'staff'),
+    shift_started_at: nullableStr(o, 'shift_started_at', 'staff'),
   };
 }
 

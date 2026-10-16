@@ -62,6 +62,9 @@ export type Staff = {
   confirmed: boolean;
   merged_into: string | null;
   merged_into_name: string | null;
+  // v13: whether the caller's own shift is open right now (P2); null shift_started_at when it is not.
+  on_shift: boolean;
+  shift_started_at: string | null;
 };
 
 export type Venue = {
