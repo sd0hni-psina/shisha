@@ -68,6 +68,8 @@ func payloadFor(direction, msgType string) any {
 		return &realtime.ServiceConfirmedData{}
 	case realtime.TypeServiceMissed:
 		return &realtime.ServiceMissedData{}
+	case realtime.TypeServiceUnclaimed:
+		return &realtime.ServiceUnclaimedData{}
 	case realtime.TypePlanUpdated:
 		return &realtime.PlanUpdatedData{}
 	case realtime.TypeLayoutUpdated:
@@ -164,6 +166,7 @@ func TestEveryFixtureEnvelopeMatchesItsGoType(t *testing.T) {
 		"server_to_client state.snapshot", "server_to_client hookah.started", "server_to_client hookah.transferred",
 		"server_to_client hookah.expired", "server_to_client hookah.finished", "server_to_client service.due",
 		"server_to_client service.claimed", "server_to_client service.confirmed", "server_to_client service.missed",
+		"server_to_client service.unclaimed",
 		"server_to_client plan.updated", "server_to_client layout.updated", "server_to_client pong",
 		"server_to_client error", "server_to_client echo",
 	} {

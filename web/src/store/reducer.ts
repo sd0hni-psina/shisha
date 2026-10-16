@@ -132,6 +132,18 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
         state: withHookah(state, env.data.hookah_id, (h) => withEvent(h, event_id, (e) => ({ ...e, claimed_by, claimed_by_name, claimed_at }), h.status)),
       };
     }
+    // tech.md §9 v13 (P3/P4): a shift ending or a stale claim expiring undoes service.claimed, the
+    // event's state and the object's status unchanged.
+    case 'service.unclaimed': {
+      const { event_id } = env.data;
+      return {
+        ...s,
+        seq,
+        state: withHookah(state, env.data.hookah_id, (h) =>
+          withEvent(h, event_id, (e) => ({ ...e, claimed_by: null, claimed_by_name: null, claimed_at: null }), h.status),
+        ),
+      };
+    }
     case 'plan.updated':
       // tech.md §9 v8: live hookahs carry their own thresholds, so only the plan of the hall changes.
       return { ...s, seq, state: { ...state, plan: env.data.plan } };

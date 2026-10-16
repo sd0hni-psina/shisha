@@ -303,6 +303,22 @@
       }
     },
     {
+      "name": "a stale claim is dropped",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "service.unclaimed",
+        "seq": 50,
+        "ts": "2026-09-23T18:56:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "event_id": "8e2a3d4f-5c6b-4d7e-9f8a-012b3c4d5e6f",
+          "hookah_id": "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d"
+        }
+      }
+    },
+    {
       "name": "the venue plan changes",
       "direction": "server_to_client",
       "envelope": {
