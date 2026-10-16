@@ -21,7 +21,7 @@ const ev = (minute: number, state: EventState, kind: EventKind = 'shake', title 
 // A hookah started at T0 under the default thresholds: warn 60 s, grace 120 s, life 1:20.
 const hookah = (id: string, objectId: string, events: ServiceEvent[], over: Partial<Hookah> = {}): Hookah => ({
   id, object_id: objectId, hall_id: 'h', state: 'active', started_at: iso(T0), expires_at: iso(at(80)), finished_at: null,
-  started_by: 's', started_by_name: 'Ерлан', status: 'green', warn_before_sec: 60, grace_sec: 120,
+  started_by: 's', started_by_name: 'Ерлан', started_offset_sec: 0, status: 'green', warn_before_sec: 60, grace_sec: 120,
   events: events.map((e) => ({ ...e, hookah_id: id })), ...over,
 });
 

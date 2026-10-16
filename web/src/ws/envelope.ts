@@ -27,6 +27,7 @@ export type ServerEnvelope =
       { event_id: string; hookah_id: string; confirmed_by: string; confirmed_by_name: string; confirmed_at: string; confirmed_early: boolean; status: TableStatus }
     >
   | Envelope<'service.missed', { event_id: string; hookah_id: string; object_id: string; status: TableStatus }>
+  | Envelope<'service.unclaimed', { event_id: string; hookah_id: string }>
   | Envelope<'plan.updated', { plan: Plan }>
   | Envelope<'layout.updated', LayoutUpdated>
   | Envelope<'pong', { server_time: string }>
@@ -48,6 +49,7 @@ const SERVER_TYPES: ReadonlySet<string> = new Set<ServerType>([
   'service.claimed',
   'service.confirmed',
   'service.missed',
+  'service.unclaimed',
   'plan.updated',
   'layout.updated',
   'pong',
@@ -104,6 +106,8 @@ function dataValid(type: string, d: unknown): boolean {
       return isStr(d.hookah_id) && isStr(d.object_id) && isStr(d.object_label) && isStatus(d.status) && decodes(() => decodeServiceEvent(d.event));
     case 'service.missed':
       return isStr(d.event_id) && isStr(d.hookah_id) && isStr(d.object_id) && isStatus(d.status);
+    case 'service.unclaimed':
+      return isStr(d.event_id) && isStr(d.hookah_id);
     case 'service.claimed':
       return isStr(d.event_id) && isStr(d.hookah_id) && isStr(d.claimed_by) && isStr(d.claimed_by_name) && isStr(d.claimed_at);
     case 'service.confirmed':

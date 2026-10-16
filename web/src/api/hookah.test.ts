@@ -76,7 +76,7 @@ describe('hookah endpoints', () => {
       return [init?.method, c[0], headers['Idempotency-Key'], init?.body === undefined ? undefined : (JSON.parse(init.body as string) as unknown)];
     });
     expect(calls).toEqual([
-      ['POST', '/api/v1/objects/o1/hookah', 'key-1', undefined],
+      ['POST', '/api/v1/objects/o1/hookah', 'key-1', {}],
       ['POST', '/api/v1/hookahs/h1/transfer', undefined, { to_object_id: 'o2' }],
       ['POST', '/api/v1/hookahs/h1/finish', undefined, { reason: 'guest_left' }],
       ['GET', '/api/v1/halls/hall-1/state', undefined, undefined],

@@ -463,6 +463,7 @@ export const ru = {
     thresholds: 'Пороги',
     warn: 'Жёлтый заранее, с',
     grace: 'Красный после срока, с',
+    escalateAfter: 'Эскалация после покраснения, с',
     missed: 'Пропущено после срока, мин',
     pushRepeat: 'Повтор пуша, с',
     pushAttempts: 'Пушей на задачу',
@@ -484,6 +485,7 @@ export const ru = {
       missed_after_range: 'Больше, чем «Красный после срока», и не больше 60 минут',
       push_repeat_range: 'От 60 до 900 секунд',
       push_attempts_range: 'От 1 до 10',
+      escalate_after_range: 'От 30 до 3600 секунд, и должен остаться запас до «Пропущено после срока»',
     },
     errorTitle: 'План не загрузился',
     retry: 'Повторить',
@@ -543,6 +545,7 @@ export const ru = {
     event_not_actionable: 'Эту задачу сейчас нельзя подтвердить',
     plan_invalid: 'План сервиса нарушает ограничения',
     push_subscription_invalid: 'Не удалось включить уведомления на этом устройстве',
+    staff_pending: 'Действие ждёт подтверждения администратора',
     internal: 'Что-то пошло не так. Попробуйте ещё раз',
   },
 } as const;

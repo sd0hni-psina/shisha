@@ -34,7 +34,7 @@ function planStep(u: unknown): PlanStep {
 
 export function parsePlan(u: unknown): Plan {
   if (!isObj(u) || !Array.isArray(u.steps)) fail('plan');
-  const nums = ['version', 'warn_before_sec', 'grace_sec', 'missed_after_sec', 'push_repeat_sec', 'push_max_attempts'] as const;
+  const nums = ['version', 'warn_before_sec', 'grace_sec', 'missed_after_sec', 'escalate_after_sec', 'push_repeat_sec', 'push_max_attempts'] as const;
   for (const k of nums) if (!isNum(u[k])) fail(`plan.${k}`);
   return {
     version: u.version as number,
@@ -42,6 +42,7 @@ export function parsePlan(u: unknown): Plan {
     warn_before_sec: u.warn_before_sec as number,
     grace_sec: u.grace_sec as number,
     missed_after_sec: u.missed_after_sec as number,
+    escalate_after_sec: u.escalate_after_sec as number,
     push_repeat_sec: u.push_repeat_sec as number,
     push_max_attempts: u.push_max_attempts as number,
   };
@@ -126,7 +127,15 @@ export function parsePlanInvalidCases(u: unknown): PlanInvalidCase[] {
     if (!isObj(c) || !isStr(c.name) || !isObj(c.plan)) fail('plan invalid case');
     const p = c.plan;
     if (!Array.isArray(p.steps)) fail('plan.steps');
-    const nums = ['version', 'warn_before_sec', 'grace_sec', 'missed_after_sec', 'push_repeat_sec', 'push_max_attempts'] as const;
+    const nums = [
+      'version',
+      'warn_before_sec',
+      'grace_sec',
+      'missed_after_sec',
+      'escalate_after_sec',
+      'push_repeat_sec',
+      'push_max_attempts',
+    ] as const;
     for (const k of nums) if (!isNum(p[k])) fail(`plan.${k}`);
     let expected: PlanInvalidDetails | null = null;
     if (c.expected !== null) {
@@ -142,6 +151,7 @@ export function parsePlanInvalidCases(u: unknown): PlanInvalidCase[] {
         warn_before_sec: p.warn_before_sec as number,
         grace_sec: p.grace_sec as number,
         missed_after_sec: p.missed_after_sec as number,
+        escalate_after_sec: p.escalate_after_sec as number,
         push_repeat_sec: p.push_repeat_sec as number,
         push_max_attempts: p.push_max_attempts as number,
       },

@@ -45,16 +45,25 @@ afterEach(() => {
 });
 
 describe('ProfileScreen', () => {
-  it('loads GET /me and shows the member, the venue code and the halls', async () => {
+  it('loads GET /me and shows the member and the halls, but not the code: a master (tech.md §7 v13, T6)', async () => {
     getMe.mockResolvedValue(me);
     renderProfile();
     expect(await screen.findByText('Ерлан')).toBeTruthy();
     expect(screen.getByText(ru.profile.roles.master)).toBeTruthy();
-    expect(screen.getByText('4815')).toBeTruthy();
+    expect(screen.queryByText(ru.profile.joinCode)).toBeNull();
     expect(screen.getByText('Зал у окна')).toBeTruthy();
     expect(screen.getByText(ru.profile.hallSize(60, 60))).toBeTruthy();
     expect(screen.getByTestId('push')).toBeTruthy();
     expect(getMe).toHaveBeenCalledTimes(1);
+  });
+
+  // tech.md §7 v13, T6: owner and admin still see the real code the server now sends them (a master's
+  // GET /me answers it blank, fixture me.json included).
+  it.each(['owner', 'admin'] as const)('shows the venue code to a %s', async (role) => {
+    getMe.mockResolvedValue({ ...me, staff: { ...me.staff, role }, venue: { ...me.venue, join_code: '4815' } });
+    renderProfile();
+    expect(await screen.findByText(ru.profile.joinCode)).toBeTruthy();
+    expect(screen.getByText('4815')).toBeTruthy();
   });
 
   // tech.md §12 v12 (T32): the Диагностика block, ConnectionPanel inside it, is owner only — admin

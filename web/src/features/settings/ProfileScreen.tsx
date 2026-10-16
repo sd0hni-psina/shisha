@@ -105,8 +105,12 @@ export default function ProfileScreen() {
                 <dd>{t.roles[me.staff.role]}</dd>
                 <dt>{t.venue}</dt>
                 <dd>{me.venue.name}</dd>
-                <dt>{t.joinCode}</dt>
-                <dd className={styles.mono}>{me.venue.join_code}</dd>
+                {me.staff.role !== 'master' && (
+                  <>
+                    <dt>{t.joinCode}</dt>
+                    <dd className={styles.mono}>{me.venue.join_code}</dd>
+                  </>
+                )}
               </dl>
             </Card>
             <Card>

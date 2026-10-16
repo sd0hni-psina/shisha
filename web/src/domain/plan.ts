@@ -79,6 +79,8 @@ export const PLAN_LIMITS = {
   grace: { min: 30, max: 900 },
   warn: { min: 0, max: 300 },
   missedMax: 3600,
+  // v13: counted from when a task turns red (due_at + grace_sec), not from due_at.
+  escalateAfter: { min: 30, max: 3600 },
   pushRepeat: { min: 60, max: 900 },
   pushAttempts: { min: 1, max: 10 },
 } as const;
@@ -156,6 +158,9 @@ export function validatePlan(p: PlanToCheck): PlanInvalidDetails | null {
   }
   if (outside(p.push_max_attempts, PLAN_LIMITS.pushAttempts)) {
     return issue('push_attempts_range', 'push_max_attempts');
+  }
+  if (outside(p.escalate_after_sec, PLAN_LIMITS.escalateAfter) || p.grace_sec + p.escalate_after_sec >= p.missed_after_sec) {
+    return issue('escalate_after_range', 'escalate_after_sec');
   }
   return null;
 }

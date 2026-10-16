@@ -18,6 +18,9 @@ const member = (id: string, name: string, role: Staff['role'], blocked = false):
   role,
   theme: 'dark',
   blocked,
+  confirmed: true,
+  merged_into: null,
+  merged_into_name: null,
 });
 const asel = member('owner', 'Асель', 'owner');
 const aigerim = member('admin', 'Айгерим', 'admin');

@@ -19,7 +19,7 @@ const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id
 const hall = (name: string): HallState => ({
   server_time: '2026-09-23T18:00:00Z',
   hall: { id: 'h', venue_id: 'v', name, field_w: 160, field_h: 100, sort_order: 0 },
-  plan: { version: 1, steps: [], warn_before_sec: 60, grace_sec: 120, missed_after_sec: 600, push_repeat_sec: 120, push_max_attempts: 3 },
+  plan: { version: 1, steps: [], warn_before_sec: 60, grace_sec: 120, missed_after_sec: 600, escalate_after_sec: 180, push_repeat_sec: 120, push_max_attempts: 3 },
   objects: [],
   hookahs: [],
   staff_online: [],
@@ -269,6 +269,7 @@ const hookah = (id: string, objectId: string, over: Partial<Hookah> = {}): Hooka
   finished_at: null,
   started_by: 's1',
   started_by_name: 'Ерлан',
+  started_offset_sec: 0,
   status: 'green',
   warn_before_sec: 60,
   grace_sec: 120,

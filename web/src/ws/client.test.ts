@@ -200,7 +200,7 @@ describe('WsClient', () => {
     last().receive({ ...envBase, type: 'state.snapshot', seq: 3, ts: '2026-09-23T18:00:03Z', data: {
       server_time: '2026-09-23T18:00:03Z',
       hall: { id: 'h', venue_id: 'v', name: 'Зал', field_w: 160, field_h: 100, sort_order: 0 },
-      plan: { version: 1, steps: [], warn_before_sec: 60, grace_sec: 120, missed_after_sec: 600, push_repeat_sec: 120, push_max_attempts: 3 },
+      plan: { version: 1, steps: [], warn_before_sec: 60, grace_sec: 120, missed_after_sec: 600, escalate_after_sec: 180, push_repeat_sec: 120, push_max_attempts: 3 },
       objects: [], hookahs: [], staff_online: [],
     } });
     last().drop();
