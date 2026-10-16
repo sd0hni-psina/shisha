@@ -1827,6 +1827,8 @@ export type PlanInvalidReason =
 
 Иконки — один набор штрихового SVG 24×24, толщина 2, `currentColor`, в `src/ui/icons.tsx`. Набор из макета: check, close, plus, minus, back, flame, clock, alert, hand, swap, stop, settings, user, grid, list, trash, undo, redo, copy, cursor, wall, bar, circle, square, rect, pinch, save, wifi, door. Иконочные библиотеки не подключаем.
 
+Набор иконок v13 пополняет `edit`, карандаш: `IconButton` «Переименовать» персонала (раздел 7 v13, P10).
+
 Уточнения v4: `Input` дополнительно принимает `type?: text|email|password`, `autoComplete?` и `maxLength?`: без них поле пароля показывает символы, а менеджер паролей не узнаёт форму входа. Набор иконок пополняет `share`, квадрат со стрелкой вверх, как системная кнопка «Поделиться» на iOS: инструкция установки показывает её в тексте шага.
 
 Дополнения v5 к компонентам:

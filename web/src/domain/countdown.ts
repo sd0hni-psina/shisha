@@ -72,3 +72,27 @@ export function dateTime(ms: number, timeZone: string): string {
     return format('UTC');
   }
 }
+
+/**
+ * "ЧЧ:ММ ДД.ММ" of an instant in the venue's time zone: a session's last_seen_at on the staff screen's
+ * device list (tech.md §12 v13, T6). An unknown zone falls back to UTC.
+ */
+export function timeThenDate(ms: number, timeZone: string): string {
+  const format = (zone: string) => {
+    const parts = new Intl.DateTimeFormat('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: zone,
+    }).formatToParts(ms);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+    return `${part('hour')}:${part('minute')} ${part('day')}.${part('month')}`;
+  };
+  try {
+    return format(timeZone);
+  } catch {
+    return format('UTC');
+  }
+}

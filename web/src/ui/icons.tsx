@@ -32,7 +32,8 @@ export type IconName =
   | 'wifi'
   | 'door'
   | 'share'
-  | 'chevron';
+  | 'chevron'
+  | 'edit';
 
 // Stroke paths on a 24×24 grid, copied from the "Дым" mockup; share (v4) mirrors the iOS share button.
 const PATHS: Readonly<Record<IconName, readonly string[]>> = {
@@ -86,6 +87,8 @@ const PATHS: Readonly<Record<IconName, readonly string[]>> = {
   share: ['M12 3v12', 'M8 7l4-4 4 4', 'M6 11H5v10h14V11h-1'],
   // v8: the bar title that opens a list.
   chevron: ['M6 9l6 6 6-6'],
+  // v13: «Переименовать» on the staff screen, a pencil.
+  edit: ['M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'],
 };
 
 export const ICON_NAMES = Object.keys(PATHS) as readonly IconName[];

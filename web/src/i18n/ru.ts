@@ -534,6 +534,38 @@ export const ru = {
     retry: 'Повторить',
     offline: 'Нет связи с сервером. Проверьте интернет и повторите.',
     forbidden: { title: 'Нет доступа', message: 'Персоналом управляют владелец и администратор.', action: 'Вернуться' },
+    // tech.md §12 v13 (P10): the pending card above the list, one row per unconfirmed master.
+    pendingTitle: 'Ожидают подтверждения',
+    confirm: 'Подтвердить',
+    confirmedDone: (name: string) => `${name}: подтверждён`,
+    // Rename, tech.md §12 v13 (P10).
+    rename: 'Переименовать',
+    renameTitle: 'Переименовать',
+    renameLabel: 'Имя',
+    save: 'Сохранить',
+    renameDone: (name: string) => `Переименован: ${name}`,
+    // Merge, tech.md §12 v13 (P10): folds a duplicate master record into another master.
+    merge: 'Объединить',
+    mergeTitle: 'С кем объединить',
+    mergeHint: 'История этого сотрудника перейдёт выбранному мастеру, действие не отменить.',
+    mergeNone: 'Других мастеров нет',
+    mergeConfirmTitle: 'Объединить сотрудников?',
+    mergeConfirmMessage: (from: string, into: string) => `${from} потеряет доступ, вся история перейдёт ${into}.`,
+    mergeConfirm: 'Объединить',
+    mergedDone: (from: string, into: string) => `${from} объединён с ${into}`,
+    mergedWith: (name: string) => `Объединён с ${name}`,
+    // Devices and sessions, tech.md §12 v13 (T6).
+    devices: 'Устройства',
+    devicesTitle: 'Устройства',
+    devicesError: 'Список не загрузился',
+    unknownDevice: 'Неизвестное устройство',
+    noSessions: 'Нет активных сессий',
+    lastSeen: (time: string) => `Последний раз ${time}`,
+    endSessions: 'Завершить сессии',
+    endSessionsTitle: 'Завершить все сессии?',
+    endSessionsMessage: (name: string) => `${name} выйдет из приложения на всех устройствах и сможет войти заново по коду.`,
+    endSessionsConfirm: 'Завершить',
+    endSessionsDone: (name: string) => `${name}: сессии завершены`,
   },
   // The «Нет связи» banner of tech.md §12 v8.
   offline: {

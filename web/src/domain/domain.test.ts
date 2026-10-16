@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import planCasesJson from '../../../contracts/fixtures/plan_cases.json';
 import planInvalidCasesJson from '../../../contracts/fixtures/plan_invalid_cases.json';
 import statusCasesJson from '../../../contracts/fixtures/status_cases.json';
-import { clockTime, dateTime, elapsedMs, formatClock, remainingMs, splitDuration } from './countdown';
+import { clockTime, dateTime, elapsedMs, formatClock, remainingMs, splitDuration, timeThenDate } from './countdown';
 import { parsePlanCases, parsePlanInvalidCases, parseStatusCases } from './fixtures';
 import { materializePlan, validatePlan } from './plan';
 import { tableStatus } from './status';
@@ -87,6 +87,13 @@ describe('countdown', () => {
     expect(dateTime(at, 'Asia/Atyrau')).toBe('24.09 01:58');
     expect(dateTime(at, 'UTC')).toBe('23.09 20:58');
     expect(dateTime(at, 'Mars/Olympus')).toBe('23.09 20:58');
+  });
+
+  it('timeThenDate shows the venue clock then day and month, and survives an unknown zone', () => {
+    const at = Date.parse('2026-09-23T20:58:00Z');
+    expect(timeThenDate(at, 'Asia/Atyrau')).toBe('01:58 24.09');
+    expect(timeThenDate(at, 'UTC')).toBe('20:58 23.09');
+    expect(timeThenDate(at, 'Mars/Olympus')).toBe('20:58 23.09');
   });
 
   it('remainingMs turns negative after the deadline and elapsedMs counts from the start', () => {
