@@ -2,9 +2,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import hookahFixture from '../../../../contracts/fixtures/hookah.json';
-import type { Hall, HallObject, Hookah } from '../../api/types';
+import type { Hall, HallObject, Hookah, Me } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
+import { useMeStore } from '../../store/me';
 import { ObjectSheet } from './ObjectSheet';
 
 const t = ru.hookah;
@@ -19,6 +20,18 @@ vi.mock('../../api/endpoints', () => ({ startHookah, finishHookah, transferHooka
 
 const hall: Hall = { id: 'h1', venue_id: 'v', name: 'Зал у окна', field_w: 160, field_h: 100, sort_order: 0 };
 const object: HallObject = { id: 'o1', hall_id: 'h1', kind: 'table', label: '15', shape: 'rect', x: 0, y: 0, w: 8, h: 6, rotation: 0, seats: 4 };
+
+function signIn(confirmed: boolean) {
+  const me: Me = {
+    staff: {
+      id: 's1', venue_id: 'v', display_name: 'Ерлан', role: 'master', theme: 'dark', blocked: false,
+      confirmed, merged_into: null, merged_into_name: null, on_shift: false, shift_started_at: null,
+    },
+    venue: { id: 'v', name: 'Кальянная', join_code: '4815', timezone: 'Asia/Atyrau' },
+    halls: [hall],
+  };
+  useMeStore.setState({ status: 'ready', me, error: null });
+}
 
 function setFree() {
   useHallStore.setState({
@@ -39,6 +52,7 @@ function renderSheet() {
 
 beforeEach(() => {
   setFree();
+  signIn(true);
   startHookah.mockResolvedValue((hookahFixture as { started: Hookah }).started);
 });
 afterEach(() => {
@@ -69,5 +83,35 @@ describe('ObjectSheet backdated start', () => {
     expect(screen.getByRole('radio', { name: t.startOffset.now })).toBeTruthy();
     expect(screen.getByRole('radio', { name: t.startOffset.back2 })).toBeTruthy();
     expect(screen.getByRole('radio', { name: t.startOffset.back5 })).toBeTruthy();
+  });
+});
+
+// tech.md §12 v13, P10: the hall still reads and updates by WS, but nothing here can be tapped.
+describe('ObjectSheet hides actions from an unconfirmed master', () => {
+  it('hides the backdate picker and the start button on a free object', () => {
+    signIn(false);
+    renderSheet();
+    expect(screen.getByText(ru.ui.status.free)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t.start })).toBeNull();
+    expect(screen.queryByRole('radio', { name: t.startOffset.now })).toBeNull();
+  });
+
+  it('hides transfer, finish and «Беру» on a live hookah, keeps the sheet readable', () => {
+    signIn(false);
+    const live: Hookah = { ...(hookahFixture as { started: Hookah }).started, object_id: 'o1' };
+    useHallStore.setState((s) => ({ state: s.state === null ? null : { ...s.state, hookahs: [live] } }));
+    renderSheet();
+    expect(screen.queryByRole('button', { name: t.transfer })).toBeNull();
+    expect(screen.queryByRole('button', { name: t.finish })).toBeNull();
+    expect(screen.queryByRole('button', { name: ru.ui.claim })).toBeNull();
+    expect(screen.queryByRole('button', { name: t.confirm })).toBeNull();
+  });
+
+  it('still offers «Беру» on the same hookah once confirmed', () => {
+    signIn(true);
+    const live: Hookah = { ...(hookahFixture as { started: Hookah }).started, object_id: 'o1' };
+    useHallStore.setState((s) => ({ state: s.state === null ? null : { ...s.state, hookahs: [live] } }));
+    renderSheet();
+    expect(screen.getByRole('button', { name: ru.ui.claim })).toBeTruthy();
   });
 });

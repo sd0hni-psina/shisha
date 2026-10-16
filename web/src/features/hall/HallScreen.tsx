@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 
 import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
+import { useMeStore } from '../../store/me';
 import { selectHall } from '../../store/selectors';
 import { Chip, HallMap, MiniMap, Screen, Spinner, Stat, TaskCard, zoomFactor, type MapViewport } from '../../ui';
 import { useTaskActions } from '../hookah/actions';
@@ -76,6 +77,8 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
   const actions = useTaskActions();
   const offline = useOffline();
   const station = useStationMode();
+  // tech.md §12 v13 (P10): an unconfirmed master reads the hall as usual, but takes no action on it.
+  const confirmed = useMeStore((s) => s.me?.staff.confirmed ?? false);
   return (
     <div className={styles.body}>
       <h2 className={styles.label}>{t.attention}</h2>
@@ -86,9 +89,9 @@ function Portrait({ view, fieldW, fieldH, onObjectTap, onOpen }: LayoutProps) {
           {view.tasks.map((task) => {
             const eventId = task.eventId;
             // tech.md §12 v7: «Беру» on a task nobody took, the taker's name on one somebody did.
-            const claim = eventId !== null && task.claimedBy === null ? () => actions.claim(eventId) : undefined;
+            const claim = confirmed && eventId !== null && task.claimedBy === null ? () => actions.claim(eventId) : undefined;
             // tech.md §12 v12 (P5): a task the current master claimed gets «Выполнено» instead of their own name.
-            const confirm = eventId !== null && task.claimedByMe && task.confirmable ? () => actions.confirm(eventId) : undefined;
+            const confirm = confirmed && eventId !== null && task.claimedByMe && task.confirmable ? () => actions.confirm(eventId) : undefined;
             return (
               <TaskCard
                 key={task.key}

@@ -64,6 +64,8 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   const [startOffset, setStartOffset] = useState<StartOffset>('0');
   // tech.md §12 v8: no mutation while the link is down; reading the sheet still works.
   const offline = useOffline();
+  // tech.md §12 v13 (P10): an unconfirmed master reads the object as usual, but takes no action on it.
+  const confirmed = useMeStore((s) => s.me?.staff.confirmed ?? false);
   const attempt = useMemo(() => new StartAttempt(object.id), [object.id]);
   const name = objectName(object);
 
@@ -122,7 +124,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
         onClose={onClose}
         title={name}
         footer={
-          hookah === undefined ? (
+          !confirmed ? undefined : hookah === undefined ? (
             <Button title={t.start} onClick={() => void start()} variant="pri" size="lg" icon="flame" loading={busy === 'start'} disabled={offline} />
           ) : (
             <>
@@ -132,7 +134,11 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
           )
         }
       >
-        {hookah === undefined ? <FreeBody object={object} startOffset={startOffset} onStartOffset={setStartOffset} /> : <LiveBody object={object} hookah={hookah} />}
+        {hookah === undefined ? (
+          <FreeBody object={object} startOffset={startOffset} onStartOffset={setStartOffset} confirmed={confirmed} />
+        ) : (
+          <LiveBody object={object} hookah={hookah} />
+        )}
       </Sheet>
     );
   }
@@ -171,14 +177,16 @@ const START_OFFSETS: { value: StartOffset; label: string }[] = [
   { value: '300', label: t.startOffset.back5 },
 ];
 
-function FreeBody({ object, startOffset, onStartOffset }: { object: HallObject; startOffset: StartOffset; onStartOffset: (v: StartOffset) => void }) {
+type FreeBodyProps = { object: HallObject; startOffset: StartOffset; onStartOffset: (v: StartOffset) => void; confirmed: boolean };
+
+function FreeBody({ object, startOffset, onStartOffset, confirmed }: FreeBodyProps) {
   return (
     <div className={styles.stack}>
       <div className={styles.facts}>
         <Badge title={statusWord('free')} tone="neutral" />
         <Badge title={t.seats(object.seats)} tone="neutral" icon="user" />
       </div>
-      <SegmentedControl options={START_OFFSETS} value={startOffset} onChange={onStartOffset} />
+      {confirmed && <SegmentedControl options={START_OFFSETS} value={startOffset} onChange={onStartOffset} />}
     </div>
   );
 }
@@ -200,6 +208,8 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const events = [...hookah.events].sort((a, b) => a.seq - b.seq);
   const actions = useTaskActions();
   const offline = useOffline();
+  // tech.md §12 v13 (P10): an unconfirmed master reads the timeline as usual, but takes no action on it.
+  const confirmed = useMeStore((s) => s.me?.staff.confirmed ?? false);
   const confirmable = confirmableEvents(hookah);
   // tech.md §10 v12 (P6): Station mode grows the current task's own «Беру»/«Выполнено» from md to lg;
   // the smaller ones of the timeline below stay as they are, same as a list row elsewhere.
@@ -218,13 +228,14 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const rowRight = (e: ServiceEvent) => {
     const open = e.state === 'due' || e.state === 'pending';
     const name = open ? e.claimed_by_name : null;
-    if (name === null && !confirmable.has(e.id)) {
+    const showConfirm = confirmed && confirmable.has(e.id);
+    if (name === null && !showConfirm) {
       return undefined;
     }
     return (
       <span className={styles.rowActions}>
         {name !== null && takerBadge(name)}
-        {confirmable.has(e.id) && confirmButton(e.id, 'ghost', 'sm')}
+        {showConfirm && confirmButton(e.id, 'ghost', 'sm')}
       </span>
     );
   };
@@ -268,10 +279,10 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
               <span className={styles.mono}>{deadlineText(current.deadlineMs, now)}</span>
             </div>
           </div>
-          {current.eventId !== null && (
+          {current.eventId !== null && (current.claimedBy !== null || confirmed) && (
             <div className={styles.currentActions}>
               {current.claimedBy !== null ? <span className={styles.taker}>{takerBadge(current.claimedBy)}</span> : claimButton(current.eventId, currentSize)}
-              {current.confirmable && confirmButton(current.eventId, 'pri', currentSize)}
+              {confirmed && current.confirmable && confirmButton(current.eventId, 'pri', currentSize)}
             </div>
           )}
         </Card>
