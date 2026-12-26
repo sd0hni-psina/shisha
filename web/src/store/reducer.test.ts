@@ -96,6 +96,11 @@ describe('hall reducer', () => {
     expect(run([planUpdated(6)], s)).toEqual(s);
   });
 
+  it('only advances the seq on staff.updated (tech.md §9 v14)', () => {
+    const before = run([snapshot(5)]);
+    expect(run([{ ...base, type: 'staff.updated', seq: 6, data: { staff_id: 's1' } }], before)).toEqual({ ...before, seq: 6 });
+  });
+
   it('drops envelopes of another hall, a late snapshot of the old room too (tech.md §9 v8)', () => {
     const other = { ...base, hall_id: 'old' };
     const switched: HallStoreState = { ...initialHallState, hallId: 'h' };

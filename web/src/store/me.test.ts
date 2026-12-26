@@ -5,7 +5,8 @@ import type { Me, Staff } from '../api/types';
 import { useMeStore } from './me';
 
 const patchMe = vi.hoisted(() => vi.fn<(p: { theme?: string }) => Promise<Staff>>());
-vi.mock('../api/endpoints', () => ({ getMe: vi.fn(), patchMe }));
+const getMe = vi.hoisted(() => vi.fn<() => Promise<Me>>());
+vi.mock('../api/endpoints', () => ({ getMe, patchMe }));
 
 const me = (meFixture as { response: Me }).response;
 
@@ -14,6 +15,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   patchMe.mockReset();
+  getMe.mockReset();
 });
 
 describe('setTheme', () => {
@@ -37,5 +39,44 @@ describe('setTheme', () => {
   it('sends nothing when the theme does not change', async () => {
     await useMeStore.getState().setTheme('dark');
     expect(patchMe).not.toHaveBeenCalled();
+  });
+});
+
+// tech.md §9 v14: the profile follows the server behind the screen.
+describe('refresh', () => {
+  const offShift: Me = { ...me, staff: { ...me.staff, on_shift: false, shift_started_at: null } };
+
+  it('replaces the profile without a loading state', async () => {
+    getMe.mockResolvedValue(offShift);
+    const done = useMeStore.getState().refresh();
+    expect(useMeStore.getState().status).toBe('ready');
+    await done;
+    expect(useMeStore.getState().me).toEqual(offShift);
+  });
+
+  it('keeps the profile when the request fails', async () => {
+    getMe.mockRejectedValue(new Error('offline'));
+    await useMeStore.getState().refresh();
+    expect(useMeStore.getState()).toMatchObject({ status: 'ready', me, error: null });
+  });
+
+  it('asks once more for a change announced while a request is in the air', async () => {
+    getMe.mockResolvedValueOnce(me).mockResolvedValueOnce(offShift);
+    const first = useMeStore.getState().refresh();
+    void useMeStore.getState().refresh();
+    void useMeStore.getState().refresh();
+    await first;
+    expect(getMe).toHaveBeenCalledTimes(2);
+    expect(useMeStore.getState().me).toEqual(offShift);
+  });
+
+  it('does not bring a member back after a logout', async () => {
+    getMe.mockResolvedValue(me);
+    const done = useMeStore.getState().refresh();
+    useMeStore.getState().reset();
+    await done;
+    expect(useMeStore.getState().me).toBeNull();
+    await useMeStore.getState().refresh();
+    expect(getMe).toHaveBeenCalledTimes(1);
   });
 });

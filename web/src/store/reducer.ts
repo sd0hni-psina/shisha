@@ -144,6 +144,9 @@ export function reduce(s: HallStoreState, env: ServerEnvelope): HallStoreState {
         ),
       };
     }
+    case 'staff.updated':
+      // tech.md §9 v14: nothing of the hall changes; src/store/hall.ts reads GET /me again for its own member.
+      return { ...s, seq };
     case 'plan.updated':
       // tech.md §9 v8: live hookahs carry their own thresholds, so only the plan of the hall changes.
       return { ...s, seq, state: { ...state, plan: env.data.plan } };

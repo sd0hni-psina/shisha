@@ -6,6 +6,7 @@ import { checkForUpdate } from '../push/registration';
 import { deviceNow } from '../ws/clock';
 import { hallSocketUrl, RESUBSCRIBE_THROTTLE_MS, WsClient, type WsDeps, type WsStatus } from '../ws/client';
 import type { ServerEnvelope } from '../ws/envelope';
+import { useMeStore } from './me';
 import {
   initialHallState,
   reduce,
@@ -50,6 +51,12 @@ export const useHallStore = create<HallStore>((set, get) => {
   const onEnvelope = (env: ServerEnvelope) => {
     const next = reduce(get(), env);
     set(next);
+    // tech.md §9 v14: a confirmation or a shift an administrator closed shows without a restart. The
+    // snapshot covers what was missed while the socket was down or the app was in the background.
+    const { me, refresh } = useMeStore.getState();
+    if (env.type === 'state.snapshot' || (env.type === 'staff.updated' && env.data.staff_id === me?.staff.id)) {
+      void refresh();
+    }
     if (next.needsResync) {
       const now = deviceNow();
       if (now - lastResyncSubscribeAt >= RESUBSCRIBE_THROTTLE_MS) {
