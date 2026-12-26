@@ -1,0 +1,6 @@
+/* «Пропущено N» in portrait: its own line, so the bar keeps room for the hall name (tech.md §12 v15). */
+.missed {
+  display: flex;
+  flex: none;
+  padding: 0 var(--sp6) var(--sp4);
+}

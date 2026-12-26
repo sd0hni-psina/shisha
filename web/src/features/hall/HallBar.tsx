@@ -6,16 +6,20 @@ import type { Shift } from '../../api/types';
 import { clockTime } from '../../domain/countdown';
 import { missedCount } from '../../domain/tasks';
 import { ru } from '../../i18n/ru';
+import { enablePush } from '../../push/sync';
 import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
 import { selectConnection, selectHall, selectHookahs, selectStaleClient } from '../../store/selectors';
+import { pushApi } from '../../store/session';
 import { AppBar, Badge, ConfirmDialog, IconButton, SegmentedControl, TabBar, type IconName, type Tone } from '../../ui';
 import type { WsStatus } from '../../ws/client';
 import { failureNotice } from '../hookah/actions';
 import { OfflineBanner } from '../offline/OfflineBanner';
 import { useOffline } from '../offline/offline';
 import { PushOffBanner } from '../offline/PushOffBanner';
+import { PendingBanner, StartShiftBanner } from '../offline/ShiftBanners';
 import { StaleClientBanner } from '../offline/StaleClientBanner';
+import styles from './HallBar.module.css';
 import { HallPicker } from './HallPicker';
 import { useNotice } from './notice';
 import { usePushOff } from './usePushOff';
@@ -31,9 +35,10 @@ const CONNECTION: Record<WsStatus, { tone: Tone; icon: IconName }> = {
 export type HallViewName = 'hall' | 'tasks';
 
 /**
- * The bar of the hall screens: connection, hall and venue, «Планировка» for owner and admin, «Профиль».
+ * The bar of the hall screens: hall and venue, connection while it is not open, the open shift, «Планировка» for owner and admin, «Профиль».
  * In landscape the «Зал»/«Задачи» switch moves here from the tab bar (tech.md §12 v6). With two halls or
- * more the hall name opens the halls (tech.md §12 v8); the «Нет связи» banner sits right under the bar.
+ * more the hall name opens the halls (tech.md §12 v8). Whatever needs a sentence or a button is a banner
+ * right under the bar, one at a time, so the bar keeps room for the hall name (tech.md §12 v15).
  */
 export function HallBar({ hallId, view, landscape }: { hallId: string; view: HallViewName; landscape: boolean }) {
   const navigate = useNavigate();
@@ -49,7 +54,7 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
   const status = CONNECTION[connection];
   const offline = useOffline();
   const staleClient = useHallStore(selectStaleClient);
-  const pushOff = usePushOff();
+  const { off: pushOff, markOn } = usePushOff();
   const [picking, setPicking] = useState(false);
   const [ending, setEnding] = useState(false);
   const [shiftBusy, setShiftBusy] = useState(false);
@@ -68,19 +73,41 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
     }
   };
 
-  const shiftBadge = (() => {
-    if (me === null || !shiftRole) {
-      return null;
+  // Called straight from the tap: iOS shows the permission prompt only inside a gesture (tech.md §10).
+  const turnPushOn = async () => {
+    const outcome = await enablePush(pushApi, { prompt: true });
+    if (outcome === 'subscribed') {
+      markOn();
+    } else if (outcome !== 'default') {
+      // The profile card explains every other outcome, a permission denied in the settings above all.
+      void navigate('/settings/profile');
     }
-    const staff = me.staff;
-    if (!staff.confirmed) {
-      return <Badge title={t.shift.pending} tone="neutral" />;
+  };
+
+  const staff = me?.staff;
+  const pending = shiftRole && staff?.confirmed === false;
+  const shiftClosed = shiftRole && staff?.confirmed === true && !staff.on_shift;
+  const shiftSince =
+    me !== null && shiftRole && me.staff.confirmed && me.staff.on_shift && me.staff.shift_started_at !== null
+      ? clockTime(Date.parse(me.staff.shift_started_at), me.venue.timezone)
+      : null;
+  const missedBadge = missed > 0 && <Badge title={t.missed(missed)} tone="red" icon="alert" />;
+
+  // One banner at a time, in the order of tech.md §12 v15.
+  const banner = (() => {
+    if (offline) {
+      return 'offline';
     }
-    if (staff.on_shift && staff.shift_started_at !== null) {
-      const since = clockTime(Date.parse(staff.shift_started_at), me.venue.timezone);
-      return <Badge title={t.shift.onSince(since)} tone="green" icon="check" onClick={() => setEnding(true)} />;
+    if (shiftClosed) {
+      return 'shift';
     }
-    return <Badge title={t.shift.start} tone="neutral" icon="door" onClick={() => !shiftBusy && void runShift(startShift)} />;
+    if (staleClient) {
+      return 'stale';
+    }
+    if (pending) {
+      return 'pending';
+    }
+    return pushOff ? 'push' : null;
   })();
 
   return (
@@ -88,9 +115,9 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
       <AppBar
         badge={
           <>
-            <Badge title={ru.ws.status[connection]} tone={status.tone} icon={status.icon} />
-            {shiftBadge}
-            {missed > 0 && <Badge title={t.missed(missed)} tone="red" icon="alert" />}
+            {connection !== 'open' && <Badge title={ru.ws.status[connection]} tone={status.tone} icon={status.icon} />}
+            {shiftSince !== null && <Badge title={t.shift.onSince(shiftSince)} tone="green" icon="check" onClick={() => setEnding(true)} />}
+            {landscape && missedBadge}
           </>
         }
         title={hall?.id === hallId ? hall.name : ''}
@@ -113,11 +140,12 @@ export function HallBar({ hallId, view, landscape }: { hallId: string; view: Hal
           </>
         }
       />
-      <OfflineBanner show={offline} />
-      {/* tech.md §9 v12, T17: shown instead of «Нет связи» when the socket is fine but the build is stale. */}
-      <StaleClientBanner show={!offline && staleClient} />
-      {/* tech.md §10 v12, T11: lowest priority of the three, only once the other two are ruled out. */}
-      <PushOffBanner show={!offline && !staleClient && pushOff} />
+      <OfflineBanner show={banner === 'offline'} />
+      <StartShiftBanner show={banner === 'shift'} onStart={() => !shiftBusy && void runShift(startShift)} />
+      <StaleClientBanner show={banner === 'stale'} />
+      <PendingBanner show={banner === 'pending'} />
+      <PushOffBanner show={banner === 'push'} onTurnOn={() => void turnPushOn()} />
+      {!landscape && missedBadge && <div className={styles.missed}>{missedBadge}</div>}
       <HallPicker open={picking} current={hallId} onClose={() => setPicking(false)} />
       <ConfirmDialog
         open={ending}

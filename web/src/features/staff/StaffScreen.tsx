@@ -44,6 +44,7 @@ export default function StaffScreen() {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [changingRole, setChangingRole] = useState<{ member: Staff; role: ManagedRole } | null>(null);
   const [blocking, setBlocking] = useState<Staff | null>(null);
   const [rotating, setRotating] = useState(false);
   const [renaming, setRenaming] = useState<Staff | null>(null);
@@ -330,7 +331,7 @@ export default function StaffScreen() {
                           value={member.role === 'admin' ? 'admin' : 'master'}
                           onChange={(role) => {
                             if (!locked && role !== member.role) {
-                              void patch(member, { role }, (m) => t.roleDone(m.display_name, t.roles[role]));
+                              setChangingRole({ member, role });
                             }
                           }}
                         />
@@ -375,6 +376,20 @@ export default function StaffScreen() {
           <Toast message={notice.message} tone={notice.tone} actionTitle={notice.actionTitle} onAction={notice.onAction === undefined ? undefined : () => (setNotice(null), notice.onAction?.())} />
         </div>
       )}
+      <ConfirmDialog
+        open={changingRole !== null}
+        title={t.roleTitles[changingRole?.role ?? 'master']}
+        message={changingRole === null ? '' : t.roleMessages[changingRole.role](changingRole.member.display_name)}
+        confirmTitle={t.roleConfirm}
+        onConfirm={() => {
+          const change = changingRole;
+          setChangingRole(null);
+          if (change !== null) {
+            void patch(change.member, { role: change.role }, (m) => t.roleDone(m.display_name, t.roles[change.role]));
+          }
+        }}
+        onCancel={() => setChangingRole(null)}
+      />
       <ConfirmDialog
         open={blocking !== null}
         title={t.blockTitle}

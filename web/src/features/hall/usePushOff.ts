@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { getPushState } from '../../api/endpoints';
 import { permissionState } from '../../push/permission';
@@ -8,9 +8,10 @@ import { permissionState } from '../../push/permission';
  * the server has no live subscription for this session (tech.md §10 v12, T11). Checked on mount and
  * on every return from the background; a read is cheap, unlike the subscription renewal of
  * watchPushOnForeground, so it needs no throttle. A network hiccup on the server check keeps the last
- * known value rather than flipping the chip on.
+ * known value rather than flipping the chip on. markOn drops the chip right after a subscription the
+ * server has just stored (tech.md §12 v15).
  */
-export function usePushOff(): boolean {
+export function usePushOff(): { off: boolean; markOn: () => void } {
   const [off, setOff] = useState(() => permissionState() !== 'granted');
 
   useEffect(() => {
@@ -43,5 +44,6 @@ export function usePushOff(): boolean {
     };
   }, []);
 
-  return off;
+  const markOn = useCallback(() => setOff(false), []);
+  return { off, markOn };
 }

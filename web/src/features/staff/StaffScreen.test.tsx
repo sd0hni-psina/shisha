@@ -159,12 +159,16 @@ describe('StaffScreen', () => {
     expect(within(card('Ерлан')).getByText(t.blocked)).toBeTruthy();
   });
 
-  it('promotes a master from the role switch', async () => {
+  it('asks before a role change and sends it only once confirmed (tech.md §12 v15)', async () => {
     signIn(asel);
     renderStaff();
     await screen.findByText('Ерлан');
     patchStaff.mockResolvedValue({ ...erlan, role: 'admin' });
     fireEvent.click(within(card('Ерлан')).getByRole('radio', { name: t.roles.admin }));
+    expect(patchStaff).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: t.roleTitles.admin });
+    expect(within(dialog).getByText(t.roleMessages.admin('Ерлан'))).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: t.roleConfirm }));
     await screen.findByText(t.roleDone('Ерлан', t.roles.admin));
     expect(patchStaff).toHaveBeenCalledWith('erlan', { role: 'admin' });
   });

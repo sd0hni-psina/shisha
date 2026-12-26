@@ -276,6 +276,7 @@ export const ru = {
     never: 'Ещё не было',
     // tech.md §10 v12, T11: shown in the hall bar in place of «Нет связи» when push is off.
     off: 'Пуши выключены',
+    turnOn: 'Включить',
   },
   ws: {
     title: 'Связь с залом',
@@ -309,11 +310,12 @@ export const ru = {
     occupied: (n: number, total: number) => `${n}/${total}`,
     // Caption under an object on the map, tech.md §7 v6: "18м" from the start, "+2м" overdue.
     caption: (minutes: number, overdue: boolean) => `${overdue ? '+' : ''}${minutes}м`,
-    // The hall bar shift badge, tech.md §12 v13 (P2).
+    // The hall bar shift badge and the shift banners, tech.md §12 v15 (P2, P10).
     shift: {
       start: 'Начать смену',
-      onSince: (time: string) => `На смене с ${time}`,
-      pending: 'Ожидает подтверждения',
+      notStarted: 'Смена не начата, уведомления не придут',
+      onSince: (time: string) => `Смена ${time}`,
+      pending: 'Ожидает подтверждения. Действия откроет администратор',
       endTitle: 'Закончить смену?',
       endMessage: 'Задачи, которые вы взяли, станут свободными для остальных.',
       endConfirm: 'Закончить смену',
@@ -529,6 +531,13 @@ export const ru = {
     blockConfirm: 'Заблокировать',
     blockedDone: (name: string) => `${name}: доступ закрыт`,
     unblockedDone: (name: string) => `${name}: доступ открыт`,
+    // A role change asks first, tech.md §12 v15.
+    roleTitles: { admin: 'Сделать администратором?', master: 'Сделать мастером?' },
+    roleMessages: {
+      admin: (name: string) => `${name} сможет менять планировку, план сервиса и персонал.`,
+      master: (name: string) => `${name} больше не сможет менять планировку, план сервиса и персонал.`,
+    },
+    roleConfirm: 'Сменить роль',
     roleDone: (name: string, role: string) => `${name}: ${role}`,
     errorTitle: 'Персонал не загрузился',
     retry: 'Повторить',

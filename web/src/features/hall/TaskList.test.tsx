@@ -1,11 +1,16 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Endpoints from '../../api/endpoints';
+
 import type { Me } from '../../api/types';
 import type { Task } from '../../domain/tasks';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
 import { TaskList } from './TaskList';
+
+const claimEvent = vi.hoisted(() => vi.fn<typeof Endpoints.claimEvent>());
+vi.mock('../../api/endpoints', async (original) => ({ ...(await original<typeof Endpoints>()), claimEvent }));
 
 function signIn(confirmed: boolean) {
   const me: Me = {
@@ -37,7 +42,10 @@ const task = (over: Partial<Task> = {}): Task => ({
 const names = { '15': 'Стол 15' };
 const now = Date.parse('2026-09-23T18:20:00Z');
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  claimEvent.mockReset();
+});
 
 // tech.md §12 v13, P3: the third group of the list, same tone as the hall bar's «Пропущено N» badge.
 describe('TaskList missed group', () => {
@@ -77,5 +85,34 @@ describe('TaskList hides «Выполнено» from an unconfirmed master', () 
     signIn(false);
     render(<TaskList tasks={[mine]} upcoming={[]} missed={[]} names={names} now={now} onOpen={() => undefined} />);
     expect(screen.queryByRole('button', { name: ru.hookah.confirm })).toBeNull();
+  });
+});
+
+// tech.md §12 v15, P4: a free task is taken right from the list.
+describe('TaskList offers «Беру»', () => {
+  const free = task({ eventId: 'e1', confirmable: true });
+
+  it('claims a free task without opening the object', () => {
+    signIn(true);
+    claimEvent.mockReturnValue(new Promise(() => undefined));
+    const onOpen = vi.fn();
+    render(<TaskList tasks={[free]} upcoming={[]} missed={[]} names={names} now={now} onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole('button', { name: ru.ui.claim }));
+    expect(claimEvent).toHaveBeenCalledWith('e1');
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: ru.ui.claim }).disabled).toBe(true);
+  });
+
+  it('offers nothing on a task somebody took, on «Дальше» and on «Пропущено»', () => {
+    signIn(true);
+    const taken = task({ eventId: 'e1', claimedBy: 'Тимур' });
+    render(<TaskList tasks={[taken]} upcoming={[task({ key: 'e2', eventId: 'e2' })]} missed={[task({ key: 'e3', eventId: 'e3' })]} names={names} now={now} onOpen={() => undefined} />);
+    expect(screen.queryByRole('button', { name: ru.ui.claim })).toBeNull();
+  });
+
+  it('hides it from an unconfirmed master', () => {
+    signIn(false);
+    render(<TaskList tasks={[free]} upcoming={[]} missed={[]} names={names} now={now} onOpen={() => undefined} />);
+    expect(screen.queryByRole('button', { name: ru.ui.claim })).toBeNull();
   });
 });
