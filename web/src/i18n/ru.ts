@@ -531,6 +531,13 @@ export const ru = {
     blockConfirm: 'Заблокировать',
     blockedDone: (name: string) => `${name}: доступ закрыт`,
     unblockedDone: (name: string) => `${name}: доступ открыт`,
+    // A role change asks first, tech.md §12 v15.
+    roleTitles: { admin: 'Сделать администратором?', master: 'Сделать мастером?' },
+    roleMessages: {
+      admin: (name: string) => `${name} сможет менять планировку, план сервиса и персонал.`,
+      master: (name: string) => `${name} больше не сможет менять планировку, план сервиса и персонал.`,
+    },
+    roleConfirm: 'Сменить роль',
     roleDone: (name: string, role: string) => `${name}: ${role}`,
     errorTitle: 'Персонал не загрузился',
     retry: 'Повторить',
