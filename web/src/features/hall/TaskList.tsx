@@ -30,7 +30,8 @@ export function TaskList({ tasks, upcoming, missed, names, now, onOpen }: Props)
   const confirmed = useMeStore((s) => s.me?.staff.confirmed ?? false);
 
   // tech.md §12 v12 (P5): a self-claimed confirmable task gets «Выполнено» in the same slot a name
-  // badge would otherwise take; «Дальше» never does, since its tasks never carry claimedByMe.
+  // badge would otherwise take. tech.md §12 v15: a task nobody took gets «Беру» there. Only «Требуют
+  // внимания» calls this, so «Дальше» and «Пропущено» carry no buttons.
   const right = (task: Task) => {
     if (confirmed && task.claimedByMe && task.confirmable && task.eventId !== null) {
       const eventId = task.eventId;
@@ -43,6 +44,21 @@ export function TaskList({ tasks, upcoming, missed, names, now, onOpen }: Props)
             size="sm"
             icon="check"
             disabled={offline || actions.busy === `confirm:${eventId}`}
+          />
+        </span>
+      );
+    }
+    if (confirmed && task.claimedBy === null && task.eventId !== null) {
+      const eventId = task.eventId;
+      return (
+        <span onClick={(e) => e.stopPropagation()}>
+          <Button
+            title={ru.ui.claim}
+            onClick={() => actions.claim(eventId)}
+            variant="ghost"
+            size="sm"
+            icon="hand"
+            disabled={offline || actions.busy === `claim:${eventId}`}
           />
         </span>
       );
