@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 
 import { ru } from '../../src/i18n/ru';
+import { confirmMaster } from './staff';
 import { emulateStandalone } from './standalone';
 
 // The mockup venue of server/seed (tech.md §14 v4).
@@ -21,14 +22,18 @@ async function api(request: APIRequestContext, token: string, method: 'POST', pa
   return (await res.json()) as Json;
 }
 
+async function ownerToken(request: APIRequestContext): Promise<string> {
+  const login = await request.post('/api/v1/auth/login', { data: OWNER });
+  expect(login.ok()).toBe(true);
+  return ((await login.json()) as { access_token: string }).access_token;
+}
+
 /**
  * A fresh hall for one run: both browsers and a retry each get their own tables, so nothing a parallel
  * run started stands in the way. The owner builds it over the API, as the editor would.
  */
 async function freshHall(request: APIRequestContext): Promise<string> {
-  const login = await request.post('/api/v1/auth/login', { data: OWNER });
-  expect(login.ok()).toBe(true);
-  const token = (await login.json() as { access_token: string }).access_token;
+  const token = await ownerToken(request);
   const name = `Кальяны ${randomUUID().slice(0, 6)}`;
   const hall = await api(request, token, 'POST', '/halls', { name, field_w: 60, field_h: 40, sort_order: 50 });
   const add = (kind: string, label: string, x: number, y: number, w: number, h: number) =>
@@ -65,21 +70,23 @@ async function shiftClock(context: BrowserContext, shiftMs: number): Promise<voi
 // A phone held upright: the desktop default of 1280×720 is landscape and has no tab bar.
 const PORTRAIT = { width: 390, height: 844 };
 
-async function master(browser: Browser, hall: string, clockShiftMs = 0): Promise<Page> {
+async function master(browser: Browser, request: APIRequestContext, hall: string, clockShiftMs = 0): Promise<Page> {
   const context = await browser.newContext({ viewport: PORTRAIT });
   await emulateStandalone(context);
   if (clockShiftMs !== 0) {
     await shiftClock(context, clockShiftMs);
   }
   const page = await context.newPage();
+  const name = `Мастер ${randomUUID().slice(0, 6)}`;
   await page.goto('/join');
   await page.getByLabel(ru.ui.code).fill(JOIN_CODE);
   await page.getByRole('button', { name: ru.join.next }).click();
-  await page.getByLabel(ru.join.nameLabel).fill(`Мастер ${randomUUID().slice(0, 6)}`);
+  await page.getByLabel(ru.join.nameLabel).fill(name);
   await page.getByRole('button', { name: ru.join.enter, exact: true }).click();
   await page.getByRole('button', { name: new RegExp(hall) }).click();
   await expect(page).toHaveURL(/\/hall\/[0-9a-f-]+$/);
   await expect(page.getByRole('heading', { name: hall })).toBeVisible();
+  await confirmMaster(request, page, name);
   return page;
 }
 
@@ -93,9 +100,9 @@ const SYNC = { timeout: 3000 };
 test('two masters start, move and finish hookahs and see one state', async ({ browser, request }) => {
   test.setTimeout(90_000);
   const hall = await freshHall(request);
-  const a = await master(browser, hall);
+  const a = await master(browser, request, hall);
   // The second phone runs ten minutes ahead: its counters must still match the server (tech.md §17).
-  const b = await master(browser, hall, 10 * 60_000);
+  const b = await master(browser, request, hall, 10 * 60_000);
   try {
     // A tap on a free table opens its sheet; the start turns it green on both phones.
     await object(a, '15', status.free).click();
@@ -161,8 +168,8 @@ test('two masters start, move and finish hookahs and see one state', async ({ br
 // tech.md §17 slice 3: a killed socket comes back with a snapshot, and what happened meanwhile is there.
 test('a dropped socket reconnects and takes the snapshot', async ({ browser, request }) => {
   const hall = await freshHall(request);
-  const a = await master(browser, hall);
-  const b = await master(browser, hall);
+  const a = await master(browser, request, hall);
+  const b = await master(browser, request, hall);
   const sockets: WebSocketRoute[] = [];
   let blocked = false;
   await a.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
@@ -198,7 +205,7 @@ test('a dropped socket reconnects and takes the snapshot', async ({ browser, req
 // tech.md §17 slice 3: turning the phone switches the layout and keeps the state and the socket.
 test('turning the phone switches to the landscape layout without reconnecting', async ({ browser, request }) => {
   const hall = await freshHall(request);
-  const a = await master(browser, hall);
+  const a = await master(browser, request, hall);
   const sockets: string[] = [];
   a.on('websocket', (ws) => sockets.push(ws.url()));
   try {
