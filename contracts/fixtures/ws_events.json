@@ -319,6 +319,21 @@
       }
     },
     {
+      "name": "an administrator confirms a master",
+      "direction": "server_to_client",
+      "envelope": {
+        "v": 1,
+        "type": "staff.updated",
+        "seq": 50,
+        "ts": "2026-09-23T18:56:00Z",
+        "venue_id": "9f3c2a71-4e8b-4d25-b6a0-1c7e5d3f8a42",
+        "hall_id": "2e6a8d14-7b3f-4a9c-8d51-6f0e2b7c9a13",
+        "data": {
+          "staff_id": "5d1e7f20-3c4b-4a69-8f7e-6d5c4b3a2f10"
+        }
+      }
+    },
+    {
       "name": "the venue plan changes",
       "direction": "server_to_client",
       "envelope": {

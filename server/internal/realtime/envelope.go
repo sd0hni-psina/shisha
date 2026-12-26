@@ -30,6 +30,7 @@ const (
 	TypeServiceUnclaimed  = "service.unclaimed"
 	TypePlanUpdated       = "plan.updated"
 	TypeLayoutUpdated     = "layout.updated"
+	TypeStaffUpdated      = "staff.updated"
 	TypePong              = "pong"
 	TypeError             = "error"
 )
@@ -132,6 +133,11 @@ type (
 		HallID  string              `json:"hall_id"`
 		Hall    domain.Hall         `json:"hall"`
 		Objects []domain.HallObject `json:"objects"`
+	}
+	// StaffUpdatedData tells the member's own devices to read GET /me again (tech.md §9 v14). It names
+	// the member and nothing else: the whole hall hears it, and a role or a block is not its business.
+	StaffUpdatedData struct {
+		StaffID string `json:"staff_id"`
 	}
 	PongData struct {
 		ServerTime time.Time `json:"server_time"`

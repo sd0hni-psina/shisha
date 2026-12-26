@@ -17,7 +17,7 @@ import (
 	"shisha/server/internal/httpx"
 	"shisha/server/internal/httpx/httpxtest"
 	"shisha/server/internal/layout"
-	"shisha/server/internal/shift"
+	"shisha/server/internal/realtime"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/venue"
 	"shisha/server/seed"
@@ -41,7 +41,7 @@ type api struct {
 func newAPI(pool *pgxpool.Pool) api {
 	now := time.Date(2026, 9, 23, 18, 0, 0, 0, time.UTC)
 	issuer := auth.NewIssuer(secret, 30*time.Minute)
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), issuer, noKick{}, func() time.Time { return now },
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), realtime.NewHub(func() time.Time { return now }, slog.New(slog.DiscardHandler)), issuer, noKick{}, func() time.Time { return now },
 		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	h := staff.NewHandler(svc, auth.Guard(issuer, func() time.Time { return now }, svc), auth.RefreshCookies{Domain: "localhost", TTL: time.Hour})
 	return api{

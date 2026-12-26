@@ -150,8 +150,6 @@ func TestMergeReassignsHistoryAndBlocksTheSource(t *testing.T) {
 	require.True(t, found, "the merged record stays in the full roster")
 
 	apitest.RequireError(t, f.do(t, http.MethodGet, "/me", erlan, nil), http.StatusUnauthorized, "unauthorized")
-	join := f.do(t, http.MethodPost, "/join", "", map[string]any{"code": seed.JoinCode, "display_name": erlan, "device_id": "device-erlan-after-merge"})
-	apitest.RequireError(t, join, http.StatusForbidden, "forbidden")
 }
 
 func TestMergeIsIdempotentOnRetry(t *testing.T) {
@@ -208,4 +206,60 @@ func TestSessionsListsDevicesAndRevokeEndsThemWithoutBlocking(t *testing.T) {
 
 	rec = f.do(t, http.MethodPost, "/staff/"+f.env.Seed.Staff[timur]+"/sessions/revoke", seed.Owner, nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, "revoking an already-revoked set of sessions is a no-op, not an error")
+}
+
+// tech.md §9 v14: a change to a member goes to each of the seed's two hall rooms once, a repeat that
+// changes nothing to none.
+func TestStaffUpdatedFollowsAChangeAndNotARepeat(t *testing.T) {
+	f := setupManage(t)
+	damir, _ := joinNew(t, f, "Дамир", "device-damir")
+	require.Empty(t, f.bus.take())
+
+	for _, want := range [][]string{{damir, damir}, nil} {
+		require.Equal(t, http.StatusOK, f.do(t, http.MethodPost, "/staff/"+damir+"/confirm", seed.Owner, nil).Code)
+		require.Equal(t, want, f.bus.take())
+	}
+
+	id := f.env.Seed.Staff[erlan]
+	require.Equal(t, http.StatusOK, f.patch(t, seed.Owner, erlan, map[string]any{"display_name": "Ерлан А."}).Code)
+	require.Equal(t, []string{id, id}, f.bus.take())
+	require.Equal(t, http.StatusOK, f.patch(t, seed.Owner, erlan, map[string]any{}).Code)
+	require.Empty(t, f.bus.take())
+}
+
+// tech.md §7 v14, P2: every answer that carries a Staff says whether the shift is open. The seed opens
+// one for each master.
+func TestEveryStaffAnswerCarriesTheOpenShift(t *testing.T) {
+	f := setupManage(t)
+	onShift := func(m domain.Staff) bool {
+		require.Equal(t, m.OnShift, m.ShiftStartedAt != nil)
+		return m.OnShift
+	}
+	for _, m := range apitest.Decode[[]domain.Staff](t, f.do(t, http.MethodGet, "/venues/current/staff", seed.Owner, nil)) {
+		require.Equal(t, m.Role != domain.RoleOwner, onShift(m), m.DisplayName)
+	}
+	require.True(t, onShift(apitest.Decode[domain.Staff](t, f.do(t, http.MethodPatch, "/me", erlan, map[string]any{"theme": "light"}))))
+	require.True(t, onShift(apitest.Decode[domain.Staff](t, f.patch(t, seed.Owner, erlan, map[string]any{"display_name": "Ерлан А."}))))
+	require.True(t, onShift(apitest.Decode[domain.Me](t, f.do(t, http.MethodGet, "/me", erlan, nil)).Staff))
+}
+
+// tech.md §7 v14, P10: a record already merged away cannot take another one in.
+func TestMergeIntoAMergedRecordIsForbidden(t *testing.T) {
+	f := setupManage(t)
+	damir, _ := joinNew(t, f, "Дамир", "device-damir")
+	require.Equal(t, http.StatusOK,
+		f.do(t, http.MethodPost, "/staff/"+f.env.Seed.Staff[erlan]+"/merge", seed.Owner, map[string]any{"into_staff_id": f.env.Seed.Staff[timur]}).Code)
+	apitest.RequireError(t,
+		f.do(t, http.MethodPost, "/staff/"+damir+"/merge", seed.Owner, map[string]any{"into_staff_id": f.env.Seed.Staff[erlan]}),
+		http.StatusForbidden, "forbidden")
+}
+
+// tech.md §7 v14, P10: the name of a merged record is free, so a join under it creates a new master.
+func TestJoinByTheNameOfAMergedRecordCreatesANewMaster(t *testing.T) {
+	f := setupManage(t)
+	require.Equal(t, http.StatusOK,
+		f.do(t, http.MethodPost, "/staff/"+f.env.Seed.Staff[erlan]+"/merge", seed.Owner, map[string]any{"into_staff_id": f.env.Seed.Staff[timur]}).Code)
+	id, _ := joinNew(t, f, erlan, "device-new")
+	require.NotEqual(t, f.env.Seed.Staff[erlan], id)
+	require.Nil(t, f.column(t, id, "confirmed_at"))
 }

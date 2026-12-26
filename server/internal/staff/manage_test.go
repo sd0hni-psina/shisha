@@ -18,7 +18,7 @@ import (
 	"shisha/server/internal/domain"
 	"shisha/server/internal/httpx/httpxtest"
 	"shisha/server/internal/layout"
-	"shisha/server/internal/shift"
+	"shisha/server/internal/realtime"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/venue"
 	"shisha/server/seed"
@@ -55,10 +55,35 @@ func (k *kickLog) take() []kick {
 	return out
 }
 
+// updateLog records the staff.updated of the service: one entry per message, the member it names.
+type updateLog struct {
+	mu  sync.Mutex
+	ids []string
+}
+
+func (u *updateLog) Publish(_, _, eventType string, data any) {
+	d, ok := data.(realtime.StaffUpdatedData)
+	if !ok || eventType != realtime.TypeStaffUpdated {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.ids = append(u.ids, d.StaffID)
+}
+
+func (u *updateLog) take() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	out := u.ids
+	u.ids = nil
+	return out
+}
+
 type manageFixture struct {
 	env    *apitest.Env
 	h      http.Handler
 	kicks  *kickLog
+	bus    *updateLog
 	tokens map[string]string
 }
 
@@ -73,11 +98,12 @@ func setupManage(t *testing.T) *manageFixture {
 	t.Helper()
 	env := apitest.New(t)
 	kicks := &kickLog{pool: env.Pool, t: t}
-	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), shift.NewRepository(), env.Issuer, kicks, env.Clock.Now,
+	bus := &updateLog{}
+	svc := staff.NewService(env.Pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), bus, env.Issuer, kicks, env.Clock.Now,
 		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	_, err := env.Pool.Exec(t.Context(), `update staff set role = 'admin' where id = $1`, env.Seed.Staff[aigerim])
 	require.NoError(t, err)
-	f := &manageFixture{env: env, h: env.Router(staff.NewHandler(svc, env.Guard, env.Cookies)), kicks: kicks, tokens: map[string]string{}}
+	f := &manageFixture{env: env, h: env.Router(staff.NewHandler(svc, env.Guard, env.Cookies)), kicks: kicks, bus: bus, tokens: map[string]string{}}
 	for _, name := range []string{seed.Owner, aigerim, erlan, timur} {
 		f.tokens[name], _ = env.Login(t, name, "device-"+name)
 	}
@@ -279,7 +305,24 @@ func TestStaffAnswersMatchTheContractFixtures(t *testing.T) {
 
 	rec := f.do(t, http.MethodGet, "/venues/current/staff", seed.Owner, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
-	httpxtest.RequireSameShape(t, fx["staff"], rec.Body.Bytes())
+	// The seed creates everyone at one instant, so the order is not fixed: match by role instead.
+	byRole := func(raw []byte) map[string]json.RawMessage {
+		var list []json.RawMessage
+		require.NoError(t, json.Unmarshal(raw, &list))
+		out := map[string]json.RawMessage{}
+		for _, m := range list {
+			var head struct {
+				Role string `json:"role"`
+			}
+			require.NoError(t, json.Unmarshal(m, &head))
+			out[head.Role] = m
+		}
+		return out
+	}
+	want, got := byRole(fx["staff"]), byRole(rec.Body.Bytes())
+	for _, role := range []string{"owner", "master"} {
+		httpxtest.RequireSameShape(t, want[role], got[role])
+	}
 
 	rec = f.patch(t, seed.Owner, timur, map[string]any{"role": "admin"})
 	require.Equal(t, http.StatusOK, rec.Code)

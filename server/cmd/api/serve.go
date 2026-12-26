@@ -116,7 +116,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	shiftRepo := shift.NewRepository()
 
 	hub := realtime.NewHub(time.Now, a.logger)
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, shiftRepo, issuer, hub, time.Now, staff.NewJoinLimits(a.cfg.AddrLimits, a.logger))
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, hub, issuer, hub, time.Now, staff.NewJoinLimits(a.cfg.AddrLimits, a.logger))
 	venueSvc := venue.NewService(venue.Config{Pool: pool, Venues: venueRepo, Halls: layoutRepo, Bus: hub, Clock: time.Now})
 	accountSvc := account.NewService(account.Config{
 		Pool:       pool,
@@ -140,7 +140,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Bus: hub, Presence: hub, Clock: time.Now, Writes: hookahWrites,
 	})
 	shiftSvc := shift.NewService(shift.Config{
-		Pool: pool, Shifts: shiftRepo, Staff: staffRepo, Hookahs: hookahRepo,
+		Pool: pool, Shifts: shiftRepo, Staff: staffRepo, Hookahs: hookahRepo, Halls: layoutRepo,
 		Bus: hub, Clock: time.Now, Writes: hookahWrites,
 	})
 

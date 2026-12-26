@@ -17,6 +17,7 @@ import (
 	"shisha/server/internal/domain"
 	"shisha/server/internal/layout"
 	"shisha/server/internal/ratelimit"
+	"shisha/server/internal/realtime"
 	"shisha/server/internal/store"
 	"shisha/server/internal/venue"
 )
@@ -27,7 +28,7 @@ type Service struct {
 	staff  *Repository
 	venues *venue.Repository
 	layout *layout.Repository
-	shifts ShiftReader
+	bus    realtime.Broadcaster
 	issuer *auth.Issuer
 	kick   Disconnector
 	clock  func() time.Time
@@ -39,15 +40,8 @@ type Disconnector interface {
 	DisconnectStaff(venueID, staffID string)
 }
 
-// ShiftReader answers GET /me's on_shift and shift_started_at (tech.md §7 v13, P2); shift.Repository
-// implements it. Declared here, not imported from the shift package, so staff and shift do not import
-// each other: shift.Service already depends on staff.Repository for POST /staff/{id}/shift/end.
-type ShiftReader interface {
-	Open(ctx context.Context, q store.Querier, staffID string) (domain.Shift, bool, error)
-}
-
-func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, shifts ShiftReader, issuer *auth.Issuer, kick Disconnector, clock func() time.Time, limits *JoinLimits) *Service {
-	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, shifts: shifts, issuer: issuer, kick: kick, clock: clock, limits: limits}
+func NewService(pool *pgxpool.Pool, staff *Repository, venues *venue.Repository, layout *layout.Repository, bus realtime.Broadcaster, issuer *auth.Issuer, kick Disconnector, clock func() time.Time, limits *JoinLimits) *Service {
+	return &Service{pool: pool, staff: staff, venues: venues, layout: layout, bus: bus, issuer: issuer, kick: kick, clock: clock, limits: limits}
 }
 
 // JoinLimits are the in-memory join counters of tech.md §7 v10, shared by every POST /join of the process.
@@ -87,11 +81,6 @@ func (s *Service) Me(ctx context.Context, venueID, staffID string) (domain.Me, e
 		member, err := s.member(ctx, tx, venueID, staffID)
 		if err != nil {
 			return err
-		}
-		if open, found, err := s.shifts.Open(ctx, tx, staffID); err != nil {
-			return err
-		} else if found {
-			member.OnShift, member.ShiftStartedAt = true, &open.StartedAt
 		}
 		v, err := s.venues.GetByID(ctx, tx, venueID)
 		if err != nil {
@@ -265,7 +254,8 @@ func (s *Service) Join(ctx context.Context, in JoinInput, userAgent string, addr
 	return out, refresh, nil
 }
 
-// masterNamed finds the master of the venue with this name, ignoring case, or creates one. The name of
+// masterNamed finds the master of the venue with this name, ignoring case, or creates one. A record
+// merged away no longer holds its name (tech.md §7 v14). The name of
 // an owner or admin is taken: a code shared with every master must never grant more than a master.
 func (s *Service) masterNamed(ctx context.Context, tx pgx.Tx, venueID, name string) (domain.Staff, error) {
 	all, err := s.staff.ListByVenue(ctx, tx, venueID)
@@ -274,7 +264,7 @@ func (s *Service) masterNamed(ctx context.Context, tx pgx.Tx, venueID, name stri
 	}
 	taken := false
 	for _, m := range all {
-		if !strings.EqualFold(m.DisplayName, name) {
+		if m.MergedInto != nil || !strings.EqualFold(m.DisplayName, name) {
 			continue
 		}
 		if m.Role != domain.RoleMaster {
@@ -331,7 +321,8 @@ func (s *Service) List(ctx context.Context, venueID string, role domain.Role) ([
 // Patch is PATCH /staff/{staff_id} (tech.md §7 v8, v13, §8 v8). Checks run in the order of the
 // contract: the role of who asks, the body, the member, the staff rules, the rename collision. A
 // request that newly blocks the member revokes their sessions in the same transaction and cuts off
-// their sockets after the commit, so a reconnect cannot slip in before the block is visible.
+// their sockets after the commit, so a reconnect cannot slip in before the block is visible. Every
+// request that writes publishes staff.updated.
 func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, p domain.StaffPatch) (domain.Staff, error) {
 	if !actor.Role.ManagesStaff() {
 		return domain.Staff{}, fmt.Errorf("patch staff as %s: %w", actor.Role, domain.ErrForbidden)
@@ -341,6 +332,7 @@ func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, 
 		return domain.Staff{}, fmt.Errorf("patch staff %s: %w", staffID, err)
 	}
 	var out domain.Staff
+	var halls []domain.Hall
 	err = store.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		target, err := s.staff.GetForUpdate(ctx, tx, actor.VenueID, staffID)
 		if err != nil {
@@ -371,15 +363,25 @@ func (s *Service) Patch(ctx context.Context, actor auth.Claims, staffID string, 
 				return err
 			}
 		}
-		return nil
+		halls, err = s.layout.ListHalls(ctx, tx, actor.VenueID)
+		return err
 	})
 	if err != nil {
 		return domain.Staff{}, fmt.Errorf("patch staff %s: %w", staffID, err)
 	}
+	s.publishUpdated(actor.VenueID, out.ID, halls)
 	if out.Blocked && !p.Empty() {
 		s.kick.DisconnectStaff(actor.VenueID, out.ID)
 	}
 	return out, nil
+}
+
+// publishUpdated tells every hall room of the venue that staffID changed (tech.md §9 v14), so the
+// member's devices read GET /me again. Call it after the commit.
+func (s *Service) publishUpdated(venueID, staffID string, halls []domain.Hall) {
+	for _, h := range halls {
+		s.bus.Publish(venueID, h.ID, realtime.TypeStaffUpdated, realtime.StaffUpdatedData{StaffID: staffID})
+	}
 }
 
 // nameCollides reports whether another staff member of the venue, not merged away, already holds this
@@ -402,15 +404,32 @@ func (s *Service) nameCollides(ctx context.Context, tx pgx.Tx, venueID, staffID,
 }
 
 // Confirm is POST /staff/{staff_id}/confirm (tech.md §7 v13, P10): an administrator vouches for a new
-// master's identity. Already confirmed answers 200 with the member as is.
+// master's identity. Already confirmed answers 200 with the member as is and tells nobody.
 func (s *Service) Confirm(ctx context.Context, actor auth.Claims, staffID string) (domain.Staff, error) {
 	if !actor.Role.ManagesStaff() {
 		return domain.Staff{}, fmt.Errorf("confirm staff as %s: %w", actor.Role, domain.ErrForbidden)
 	}
-	out, err := s.staff.Confirm(ctx, s.pool, actor.VenueID, staffID, s.clock())
+	var out domain.Staff
+	var halls []domain.Hall
+	err := store.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		target, err := s.staff.GetForUpdate(ctx, tx, actor.VenueID, staffID)
+		if err != nil {
+			return err
+		}
+		if target.Confirmed {
+			out = target
+			return nil
+		}
+		if out, err = s.staff.Confirm(ctx, tx, actor.VenueID, staffID, s.clock()); err != nil {
+			return err
+		}
+		halls, err = s.layout.ListHalls(ctx, tx, actor.VenueID)
+		return err
+	})
 	if err != nil {
 		return domain.Staff{}, fmt.Errorf("confirm staff %s: %w", staffID, err)
 	}
+	s.publishUpdated(actor.VenueID, staffID, halls)
 	return out, nil
 }
 
@@ -444,9 +463,9 @@ func (s *Service) Merge(ctx context.Context, actor auth.Claims, staffID string, 
 			out = into
 			return nil
 		}
-		if from.MergedInto != nil || from.Role != domain.RoleMaster || into.Role != domain.RoleMaster {
-			return fmt.Errorf("merge %s (%s, merged %v) into %s (%s): %w",
-				from.ID, from.Role, from.MergedInto != nil, into.ID, into.Role, domain.ErrForbidden)
+		if from.MergedInto != nil || into.MergedInto != nil || from.Role != domain.RoleMaster || into.Role != domain.RoleMaster {
+			return fmt.Errorf("merge %s (%s, merged %v) into %s (%s, merged %v): %w",
+				from.ID, from.Role, from.MergedInto != nil, into.ID, into.Role, into.MergedInto != nil, domain.ErrForbidden)
 		}
 		now := s.clock()
 		if err := s.staff.CloseOpenShift(ctx, tx, from.ID, now); err != nil {

@@ -46,8 +46,8 @@
       "confirmed": true,
       "merged_into": null,
       "merged_into_name": null,
-      "on_shift": false,
-      "shift_started_at": null
+      "on_shift": true,
+      "shift_started_at": "2026-09-23T18:00:00Z"
     }
   ],
   "staff_patch": {
@@ -60,7 +60,7 @@
     "confirmed": true,
     "merged_into": null,
     "merged_into_name": null,
-    "on_shift": false,
-    "shift_started_at": null
+    "on_shift": true,
+    "shift_started_at": "2026-09-23T18:00:00Z"
   }
 }

@@ -19,15 +19,17 @@ type Repository struct{}
 func NewRepository() *Repository { return &Repository{} }
 
 // staffColumns and staffJoin read a member with the display name of whoever it was merged into
-// (tech.md §7 v13, P10): m is null, and so is merged_into_name, until a merge sets merged_into.
+// (tech.md §7 v13, P10) and with the open shift (§7 v14, P2). Both joins match at most one row: m by
+// primary key, sh by shifts_open_staff_key.
 const staffColumns = `s.id, s.venue_id, s.display_name, s.role, s.theme, s.blocked_at is not null,
-	s.confirmed_at is not null, s.merged_into, m.display_name`
-const staffJoin = `left join staff m on m.id = s.merged_into`
+	s.confirmed_at is not null, s.merged_into, m.display_name, sh.id is not null, sh.started_at`
+const staffJoin = `left join staff m on m.id = s.merged_into
+	left join shifts sh on sh.staff_id = s.id and sh.ended_at is null`
 
 func scanStaff(row interface{ Scan(dest ...any) error }) (domain.Staff, error) {
 	var s domain.Staff
 	err := row.Scan(&s.ID, &s.VenueID, &s.DisplayName, &s.Role, &s.Theme, &s.Blocked,
-		&s.Confirmed, &s.MergedInto, &s.MergedIntoName)
+		&s.Confirmed, &s.MergedInto, &s.MergedIntoName, &s.OnShift, &s.ShiftStartedAt)
 	return s, err
 }
 
@@ -43,7 +45,7 @@ func (r *Repository) GetByID(ctx context.Context, q store.Querier, venueID, staf
 
 // GetForUpdate returns a member of the venue and locks its row for the rest of the transaction, so two
 // edits of one member run one after the other. The lock is scoped to the member's own row: the left
-// joined merged_into record is read as it stands, not locked.
+// joined merged_into record and shift are read as they stand, not locked.
 func (r *Repository) GetForUpdate(ctx context.Context, tx pgx.Tx, venueID, staffID string) (domain.Staff, error) {
 	s, err := scanStaff(tx.QueryRow(ctx,
 		`select `+staffColumns+` from staff s `+staffJoin+` where s.id = $1 and s.venue_id = $2 for update of s`, staffID, venueID))
@@ -306,7 +308,7 @@ func (r *Repository) SessionByRefreshHash(ctx context.Context, q store.Querier, 
 		  and (ss.refresh_token_hash = $1 or (ss.prev_refresh_hash = $1 and ss.last_seen_at >= $2))`,
 		hash, now.Add(-domain.RefreshGraceWindow)).
 		Scan(&sess.ID, &sess.LastSeenAt, &s.ID, &s.VenueID, &s.DisplayName, &s.Role, &s.Theme, &s.Blocked,
-			&s.Confirmed, &s.MergedInto, &s.MergedIntoName)
+			&s.Confirmed, &s.MergedInto, &s.MergedIntoName, &s.OnShift, &s.ShiftStartedAt)
 	if err != nil {
 		return Session{}, fmt.Errorf("session by refresh token: %w", store.NotFound(err))
 	}

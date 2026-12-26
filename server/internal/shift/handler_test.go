@@ -11,6 +11,7 @@ import (
 	"shisha/server/internal/apitest"
 	"shisha/server/internal/domain"
 	"shisha/server/internal/hookah"
+	"shisha/server/internal/layout"
 	"shisha/server/internal/realtime"
 	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
@@ -61,7 +62,7 @@ func setup(t *testing.T) *fixture {
 	env := apitest.New(t)
 	bus := &recordingBus{}
 	svc := shift.NewService(shift.Config{
-		Pool: env.Pool, Shifts: shift.NewRepository(), Staff: staff.NewRepository(), Hookahs: hookah.NewRepository(),
+		Pool: env.Pool, Shifts: shift.NewRepository(), Staff: staff.NewRepository(), Hookahs: hookah.NewRepository(), Halls: layout.NewRepository(),
 		Bus: bus, Clock: env.Clock.Now, Writes: &sync.Mutex{},
 	})
 	_, err := env.Pool.Exec(t.Context(), `update staff set role = 'admin' where id = $1`, env.Seed.Staff[aigerim])
@@ -76,6 +77,24 @@ func setup(t *testing.T) *fixture {
 func (f *fixture) do(t *testing.T, method, path, as string) *httptest.ResponseRecorder {
 	t.Helper()
 	return apitest.Do(t, f.h, apitest.Request{Method: method, Path: "/api/v1" + path, Token: f.tokens[as]})
+}
+
+// split separates service.unclaimed from the members staff.updated names, one per hall room.
+func split(t *testing.T, msgs []msg) (unclaimed []msg, updated []string) {
+	t.Helper()
+	for _, m := range msgs {
+		switch m.eventType {
+		case realtime.TypeServiceUnclaimed:
+			unclaimed = append(unclaimed, m)
+		case realtime.TypeStaffUpdated:
+			d, ok := m.data.(realtime.StaffUpdatedData)
+			require.True(t, ok)
+			updated = append(updated, d.StaffID)
+		default:
+			t.Fatalf("unexpected %s", m.eventType)
+		}
+	}
+	return unclaimed, updated
 }
 
 func (f *fixture) openShifts(t *testing.T, staffID string) int {
@@ -121,7 +140,8 @@ func TestEndEndsOwnShiftAndDropsClaims(t *testing.T) {
 	require.NoError(t, f.env.Pool.QueryRow(t.Context(), `select claimed_by from service_events where id = $1`, eventID).Scan(&claimedBy))
 	require.Nil(t, claimedBy)
 
-	msgs := f.bus.take()
+	msgs, updated := split(t, f.bus.take())
+	require.Equal(t, []string{f.env.Seed.Staff[erlan], f.env.Seed.Staff[erlan]}, updated, "one staff.updated per hall room")
 	require.Len(t, msgs, 1)
 	require.Equal(t, f.env.Seed.VenueID, msgs[0].venueID)
 	require.Equal(t, hallID, msgs[0].hallID)
@@ -134,9 +154,17 @@ func TestEndEndsOwnShiftAndDropsClaims(t *testing.T) {
 func TestEndWithNoOpenShiftIsIdempotent(t *testing.T) {
 	f := setup(t)
 	first := apitest.Decode[domain.Shift](t, f.do(t, http.MethodPost, "/shifts/end", erlan))
+	f.bus.take()
 	second := apitest.Decode[domain.Shift](t, f.do(t, http.MethodPost, "/shifts/end", erlan))
 	require.Equal(t, first, second)
-	require.Empty(t, f.bus.take(), "nothing to unclaim the second time")
+	require.Empty(t, f.bus.take(), "the second time changes nothing and tells nobody")
+
+	// tech.md §9 v14: opening tells the member's other devices once, a repeat does not.
+	for _, want := range []int{2, 0} {
+		require.Equal(t, http.StatusOK, f.do(t, http.MethodPost, "/shifts/start", erlan).Code)
+		_, updated := split(t, f.bus.take())
+		require.Len(t, updated, want)
+	}
 }
 
 // A staff member who never opened a shift (the owner, tech.md §7 v13) gets not_found, not a bare 200.
@@ -157,6 +185,8 @@ func TestForceEndNeedsManagesStaff(t *testing.T) {
 		out := apitest.Decode[domain.Shift](t, rec)
 		require.NotNil(t, out.EndedBy)
 		require.Equal(t, f.env.Seed.Staff[as], *out.EndedBy)
+		_, updated := split(t, f.bus.take())
+		require.Equal(t, []string{f.env.Seed.Staff[timur], f.env.Seed.Staff[timur]}, updated, "the closed member, not the closer")
 		// Re-seed an open shift for the next iteration of the loop.
 		_, err := f.env.Pool.Exec(t.Context(), `insert into shifts (venue_id, staff_id, started_at) values ($1, $2, now())`,
 			f.env.Seed.VenueID, f.env.Seed.Staff[timur])
