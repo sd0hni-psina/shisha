@@ -268,8 +268,8 @@ func (s *Scheduler) escalate(ctx context.Context, tx pgx.Tx, now time.Time, res 
 	return nil, nil
 }
 
-// unclaimStale is scheduler query 6 of tech.md §7 v13 (P4): a claimed task left unconfirmed and red
-// longer than escalate_after_sec returns to everyone on shift. service.unclaimed undoes the
+// unclaimStale is scheduler query 6 of tech.md §7 v14 (P4): a claimed task left unconfirmed for
+// escalate_after_sec since it turned red, or since a later claim, returns to everyone on shift. service.unclaimed undoes the
 // service.claimed the client applied earlier, by event id (tech.md §9 v13).
 func (s *Scheduler) unclaimStale(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
 	unclaimed, err := s.cfg.Hookahs.UnclaimStale(ctx, tx, now)

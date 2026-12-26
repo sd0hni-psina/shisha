@@ -266,6 +266,30 @@ func TestTickUnclaimsAStaleClaimOnceAndIsIdempotent(t *testing.T) {
 	}
 }
 
+// tech.md §7 v14 (P4): a claim made after the escalation holds for its own escalate_after_sec, counted
+// from the claim, and goes at the exact boundary.
+func TestTickKeepsALateClaimForItsFullTerm(t *testing.T) {
+	s, _, pool, res := setup(t)
+	eventID := pendingEventOf(t, pool, res.Hookahs["7"])
+	for _, at := range []time.Duration{0, 7 * time.Minute, 12 * time.Minute} {
+		_, err := s.Tick(t.Context(), seedNow.Add(at))
+		require.NoError(t, err)
+	}
+	claimedAt := seedNow.Add(13 * time.Minute)
+	_, err := pool.Exec(t.Context(),
+		`update service_events set claimed_by = $2, claimed_at = $3 where id = $1`, eventID, res.Staff["Ерлан"], claimedAt)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{{time.Second, 0}, {3*time.Minute - time.Second, 0}, {3 * time.Minute, 1}, {3 * time.Minute, 0}} {
+		got, err := s.Tick(t.Context(), claimedAt.Add(tc.after))
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got.Unclaimed, "%s after the claim", tc.after)
+	}
+}
+
 func deliveriesByAttempt(t *testing.T, pool *pgxpool.Pool) map[int]int {
 	t.Helper()
 	rows, err := pool.Query(t.Context(), `select attempt, count(*) from push_deliveries group by attempt`)

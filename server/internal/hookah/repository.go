@@ -292,12 +292,12 @@ func (r *Repository) MarkMissed(ctx context.Context, q store.Querier, now time.T
 		returning e.id, e.hookah_id`, now)
 }
 
-// redThreshold is the "has been red longer than escalate_after_sec" predicate Escalate and
-// UnclaimStale share (tech.md §7 v13, P3/P4): due_at, then grace_sec to turn red, then
-// escalate_after_sec on top of that.
-const redThreshold = `e.due_at
-	+ make_interval(secs => (h.plan_snapshot->>'grace_sec')::int)
-	+ make_interval(secs => (h.plan_snapshot->>'escalate_after_sec')::int) <= $1`
+// Escalate and UnclaimStale both count escalate_after_sec from redAt, the moment a task turns red
+// (tech.md §7 v13, P3/P4).
+const (
+	redAt         = `e.due_at + make_interval(secs => (h.plan_snapshot->>'grace_sec')::int)`
+	escalateAfter = `make_interval(secs => (h.plan_snapshot->>'escalate_after_sec')::int)`
+)
 
 // EscalationRef is one event the fifth tick step paged an on-shift admin about.
 type EscalationRef struct {
@@ -320,7 +320,7 @@ func (r *Repository) Escalate(ctx context.Context, q store.Querier, now time.Tim
 		  and e.state = 'due'
 		  and e.claimed_by is null
 		  and e.escalated_at is null
-		  and `+redThreshold+`
+		  and `+redAt+` + `+escalateAfter+` <= $1
 		returning e.id, e.hookah_id, h.venue_id`, now)
 	if err != nil {
 		return nil, fmt.Errorf("escalate events: %w", err)
@@ -340,9 +340,10 @@ func (r *Repository) Escalate(ctx context.Context, q store.Querier, now time.Tim
 	return out, nil
 }
 
-// UnclaimStale is scheduler query 6 of tech.md §7 v13 (P4): a claimed due event left unconfirmed and
-// red longer than escalate_after_sec loses its claim, so the task returns to every on-shift master
-// instead of waiting on whoever took it. The condition on claimed_by is not null makes a repeat tick
+// UnclaimStale is scheduler query 6 of tech.md §7 v14 (P4): a claimed due event left unconfirmed for
+// escalate_after_sec since it turned red loses its claim, so the task returns to every on-shift master
+// instead of waiting on whoever took it. A claim made later than that counts from the claim itself, or
+// the answer to an escalation would be dropped by the very next tick. The condition on claimed_by is not null makes a repeat tick
 // a no-op once the claim is already gone.
 func (r *Repository) UnclaimStale(ctx context.Context, q store.Querier, now time.Time) ([]EventRef, error) {
 	return refs(ctx, q, "unclaim stale events", `
@@ -354,7 +355,7 @@ func (r *Repository) UnclaimStale(ctx context.Context, q store.Querier, now time
 		where h.id = e.hookah_id
 		  and e.state = 'due'
 		  and e.claimed_by is not null
-		  and `+redThreshold+`
+		  and greatest(`+redAt+`, e.claimed_at) + `+escalateAfter+` <= $1
 		returning e.id, e.hookah_id`, now)
 }
 
