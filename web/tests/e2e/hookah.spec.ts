@@ -194,7 +194,9 @@ test('a dropped socket reconnects and takes the snapshot', async ({ browser, req
     await expect(object(a, '15', status.free)).toBeVisible();
 
     blocked = false;
-    await expect(a.getByText(ru.ws.status.open)).toBeVisible({ timeout: 15_000 });
+    // The bar names the connection only while it is not open (tech.md §12 v15).
+    await expect(a.getByText(ru.ws.status.closed)).toHaveCount(0, { timeout: 15_000 });
+    await expect(a.getByText(ru.ws.status.connecting)).toHaveCount(0, { timeout: 15_000 });
     await expect(object(a, '15', status.green)).toBeVisible(SYNC);
   } finally {
     await a.context().close();

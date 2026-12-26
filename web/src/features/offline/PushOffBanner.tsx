@@ -8,13 +8,13 @@ import styles from './OfflineBanner.module.css';
  * the offline banner, which takes priority: without a connection there is no way to tell whether the
  * subscription is still good.
  */
-export function PushOffBanner({ show }: { show: boolean }) {
+export function PushOffBanner({ show, onTurnOn }: { show: boolean; onTurnOn: () => void }) {
   if (!show) {
     return null;
   }
   return (
     <div className={styles.banner}>
-      <Toast message={ru.push.off} tone="yellow" />
+      <Toast message={ru.push.off} tone="yellow" actionTitle={ru.push.turnOn} onAction={onTurnOn} />
     </div>
   );
 }

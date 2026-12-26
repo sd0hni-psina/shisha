@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Hall, Hookah, Me, ServiceEvent, Shift, Staff } from '../../api/types';
 import { clockTime } from '../../domain/countdown';
 import { ru } from '../../i18n/ru';
+import type { PushOutcome } from '../../push/sync';
 import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
 import { HallBar } from './HallBar';
@@ -14,7 +15,10 @@ const t = ru.hall;
 const startShift = vi.hoisted(() => vi.fn<() => Promise<Shift>>());
 const endShift = vi.hoisted(() => vi.fn<() => Promise<Shift>>());
 const getPushState = vi.hoisted(() => vi.fn());
+const enablePush = vi.hoisted(() => vi.fn<() => Promise<PushOutcome>>());
 vi.mock('../../api/endpoints', () => ({ startShift, endShift, getPushState }));
+vi.mock('../../push/sync', () => ({ enablePush }));
+vi.mock('../../store/session', () => ({ pushApi: {} }));
 
 const hall: Hall = { id: 'h1', venue_id: 'v', name: 'Зал у окна', field_w: 160, field_h: 100, sort_order: 0 };
 
@@ -90,7 +94,10 @@ function setHall(hookahs: Hookah[] = []) {
 function renderBar() {
   render(
     <MemoryRouter>
-      <HallBar hallId="h1" view="hall" landscape={false} />
+      <Routes>
+        <Route path="/" element={<HallBar hallId="h1" view="hall" landscape={false} />} />
+        <Route path="/settings/profile" element={<p>profile</p>} />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -105,15 +112,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('HallBar shift badge (tech.md §12 v13, P2)', () => {
-  it('starts a shift straight from the badge, no confirmation', async () => {
+describe('HallBar shift (tech.md §12 v13 and v15, P2)', () => {
+  it('warns that pushes will not come and starts a shift straight from the banner', async () => {
     signIn();
     startShift.mockResolvedValue({ id: 'sh1', staff_id: 's1', started_at: '2026-09-23T18:00:00Z', ended_at: null, ended_by: null });
     renderBar();
+    expect(screen.getByText(t.shift.notStarted)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: t.shift.start }));
     expect(startShift).toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: sinceLabel })).toBeTruthy();
     expect(useMeStore.getState().me?.staff.on_shift).toBe(true);
+    expect(screen.queryByText(t.shift.notStarted)).toBeNull();
   });
 
   it('asks before ending a shift and reverts the badge once it ends', async () => {
@@ -127,7 +136,7 @@ describe('HallBar shift badge (tech.md §12 v13, P2)', () => {
     expect(await screen.findByRole('button', { name: t.shift.start })).toBeTruthy();
   });
 
-  it('shows a plain badge for an unconfirmed master, no shift action', () => {
+  it('tells an unconfirmed master what they wait for, no shift action', () => {
     signIn({ confirmed: false });
     renderBar();
     expect(screen.getByText(t.shift.pending)).toBeTruthy();
@@ -135,7 +144,7 @@ describe('HallBar shift badge (tech.md §12 v13, P2)', () => {
     expect(screen.queryByRole('button', { name: t.shift.pending })).toBeNull();
   });
 
-  it('gives the owner no shift badge at all', () => {
+  it('says nothing about shifts to the owner', () => {
     signIn({ role: 'owner' });
     renderBar();
     expect(screen.queryByRole('button', { name: t.shift.start })).toBeNull();
@@ -156,5 +165,55 @@ describe('HallBar missed badge (tech.md §12 v13, P3)', () => {
     setHall([hookah('k1', [event('e1', 'due')])]);
     renderBar();
     expect(screen.queryByText(/Пропущено/)).toBeNull();
+  });
+});
+
+describe('HallBar connection (tech.md §12 v15)', () => {
+  it('names the connection only while it is not open', () => {
+    signIn({ on_shift: true, shift_started_at: '2026-09-23T18:00:00Z' });
+    renderBar();
+    expect(screen.queryByText(ru.ws.status.open)).toBeNull();
+    cleanup();
+    useHallStore.setState({ connection: 'connecting' });
+    renderBar();
+    expect(screen.getByText(ru.ws.status.connecting)).toBeTruthy();
+  });
+});
+
+describe('HallBar push banner (tech.md §12 v15, T11)', () => {
+  const onShift = { on_shift: true, shift_started_at: '2026-09-23T18:00:00Z' };
+  const tap = () => fireEvent.click(screen.getByRole('button', { name: ru.push.turnOn }));
+
+  it('waits behind the shift banner, one banner at a time', () => {
+    signIn();
+    renderBar();
+    expect(screen.getByText(t.shift.notStarted)).toBeTruthy();
+    expect(screen.queryByText(ru.push.off)).toBeNull();
+  });
+
+  it('asks for push from the tap and leaves once subscribed', async () => {
+    signIn(onShift);
+    enablePush.mockResolvedValue('subscribed');
+    renderBar();
+    tap();
+    expect(enablePush).toHaveBeenCalledWith(expect.anything(), { prompt: true });
+    await waitFor(() => expect(screen.queryByText(ru.push.off)).toBeNull());
+  });
+
+  it('stays when the prompt was closed without an answer', async () => {
+    signIn(onShift);
+    enablePush.mockResolvedValue('default');
+    renderBar();
+    tap();
+    await act(async () => Promise.resolve());
+    expect(screen.getByText(ru.push.off)).toBeTruthy();
+  });
+
+  it.each<PushOutcome>(['denied', 'failed', 'needs_install', 'no_vapid'])('leads to the profile on %s', async (outcome) => {
+    signIn(onShift);
+    enablePush.mockResolvedValue(outcome);
+    renderBar();
+    tap();
+    expect(await screen.findByText('profile')).toBeTruthy();
   });
 });

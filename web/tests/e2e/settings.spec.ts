@@ -148,7 +148,7 @@ test('a new master waits for the confirmation, and a forgotten shift is closed f
     await m.keyboard.press('Escape');
 
     await m.getByRole('button', { name: ru.hall.shift.start }).click();
-    const onShift = m.getByRole('button', { name: /^На смене с \d\d:\d\d$/ });
+    const onShift = m.getByRole('button', { name: /^Смена \d\d:\d\d$/ });
     await expect(onShift).toBeVisible();
 
     await o.reload();
