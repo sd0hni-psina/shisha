@@ -3,7 +3,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import meFixture from '../../../../contracts/fixtures/me.json';
-import type { JoinCode, Me, Staff, StaffPatch, StaffSession } from '../../api/types';
+import type { JoinCode, Me, Shift, Staff, StaffPatch, StaffSession } from '../../api/types';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
 import StaffScreen from './StaffScreen';
@@ -38,7 +38,8 @@ const confirmStaff = vi.hoisted(() => vi.fn<(id: string) => Promise<Staff>>());
 const mergeStaff = vi.hoisted(() => vi.fn<(id: string, body: { into_staff_id: string }) => Promise<Staff>>());
 const getStaffSessions = vi.hoisted(() => vi.fn<(id: string) => Promise<StaffSession[]>>());
 const revokeStaffSessions = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>());
-vi.mock('../../api/endpoints', () => ({ getStaff, patchStaff, rotateCode, confirmStaff, mergeStaff, getStaffSessions, revokeStaffSessions, getMe: vi.fn() }));
+const forceEndShift = vi.hoisted(() => vi.fn<(id: string) => Promise<Shift>>());
+vi.mock('../../api/endpoints', () => ({ forceEndShift, getStaff, patchStaff, rotateCode, confirmStaff, mergeStaff, getStaffSessions, revokeStaffSessions, getMe: vi.fn() }));
 
 function signIn(as: Staff) {
   useMeStore.setState({ status: 'ready', me: { ...base, staff: as }, error: null });
@@ -75,6 +76,7 @@ afterEach(() => {
   mergeStaff.mockReset();
   getStaffSessions.mockReset();
   revokeStaffSessions.mockReset();
+  forceEndShift.mockReset();
 });
 
 describe('StaffScreen', () => {
@@ -113,6 +115,35 @@ describe('StaffScreen', () => {
     expect(within(card('Айгерим')).queryAllByRole('button')).toHaveLength(1);
     expect(within(card('Айгерим')).getByRole('button', { name: t.devices })).toBeTruthy();
     expect(screen.queryByRole('button', { name: t.rotate })).toBeNull();
+  });
+
+  // tech.md §12 v14, P2: the administrator closes a forgotten shift, never their own from here.
+  it('shows who is on shift and closes a forgotten one after a question', async () => {
+    const since = '2026-09-23T18:00:00Z';
+    const boss = { ...aigerim, on_shift: true, shift_started_at: since };
+    getStaff.mockResolvedValue([asel, boss, { ...erlan, on_shift: true, shift_started_at: since }, timur]);
+    forceEndShift.mockResolvedValue({ id: 's', staff_id: 'erlan', started_at: since, ended_at: since, ended_by: 'admin' });
+    signIn(boss);
+    renderStaff();
+    await screen.findByText('Ерлан');
+    expect(within(card('Ерлан')).getByText(/^На смене с \d\d:\d\d$/)).toBeTruthy();
+    expect(within(card('Айгерим')).queryByRole('button', { name: t.endShift })).toBeNull();
+    expect(within(card('Тимур')).queryByRole('button', { name: t.endShift })).toBeNull();
+
+    fireEvent.click(within(card('Ерлан')).getByRole('button', { name: t.endShift }));
+    expect(forceEndShift).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('dialog', { name: t.endShiftTitle })).getByRole('button', { name: t.endShiftConfirm }));
+    await screen.findByText(t.endShiftDone('Ерлан'));
+    expect(forceEndShift).toHaveBeenCalledWith('erlan');
+    expect(within(card('Ерлан')).queryByText(/^На смене с/)).toBeNull();
+  });
+
+  it('keeps a merged record out of the pending card (tech.md §12 v14, P10)', async () => {
+    getStaff.mockResolvedValue([asel, erlan, member('dup', 'Ерлн', 'master', true, { confirmed: false, merged_into: 'erlan', merged_into_name: 'Ерлан' })]);
+    signIn(asel);
+    renderStaff();
+    await screen.findByText('Ерлн');
+    expect(screen.queryByText(t.pendingTitle)).toBeNull();
   });
 
   it('asks before a block and puts the answer in the list', async () => {

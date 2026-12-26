@@ -175,7 +175,7 @@ export const ru = {
   join: {
     title: 'Вход в заведение',
     codeTitle: 'Код заведения',
-    codeHint: 'Четыре цифры. Код знает администратор, он же есть в профиле у любого мастера.',
+    codeHint: 'Четыре цифры. Код знают владелец и администратор.',
     next: 'Далее',
     nameTitle: 'Как вас зовут',
     nameLabel: 'Имя',
@@ -513,7 +513,7 @@ export const ru = {
     title: 'Персонал',
     back: 'Назад',
     code: 'Код заведения',
-    codeHint: 'Мастера входят по этому коду. Его видит каждый сотрудник в профиле.',
+    codeHint: 'Мастера входят по этому коду. Его видят только владелец и администратор.',
     rotate: 'Сменить код',
     rotateTitle: 'Сменить код?',
     rotateMessage: 'Старый код перестанет работать сразу. Вошедшие сотрудники останутся в приложении.',
@@ -554,6 +554,13 @@ export const ru = {
     mergeConfirm: 'Объединить',
     mergedDone: (from: string, into: string) => `${from} объединён с ${into}`,
     mergedWith: (name: string) => `Объединён с ${name}`,
+    // A forgotten shift, tech.md §12 v14 (P2).
+    onShift: (time: string) => `На смене с ${time}`,
+    endShift: 'Закрыть смену',
+    endShiftTitle: 'Закрыть смену?',
+    endShiftMessage: (name: string) => `${name} перестанет получать уведомления, взятые задачи вернутся всем на смене.`,
+    endShiftConfirm: 'Закрыть смену',
+    endShiftDone: (name: string) => `${name}: смена закрыта`,
     // Devices and sessions, tech.md §12 v13 (T6).
     devices: 'Устройства',
     devicesTitle: 'Устройства',

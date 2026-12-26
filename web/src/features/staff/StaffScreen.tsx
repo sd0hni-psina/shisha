@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { confirmStaff, getStaff, getStaffSessions, mergeStaff, patchStaff, revokeStaffSessions, rotateCode } from '../../api/endpoints';
+import { confirmStaff, forceEndShift, getStaff, getStaffSessions, mergeStaff, patchStaff, revokeStaffSessions, rotateCode } from '../../api/endpoints';
 import { ApiError, errorText, NetworkError } from '../../api/errors';
 import type { Staff, StaffPatch, StaffSession } from '../../api/types';
-import { timeThenDate } from '../../domain/countdown';
+import { clockTime, timeThenDate } from '../../domain/countdown';
 import { ru } from '../../i18n/ru';
 import { useMeStore } from '../../store/me';
 import { AppBar, Badge, Button, Card, ConfirmDialog, EmptyState, IconButton, Input, Screen, SegmentedControl, Sheet, Spinner, Toast, type Tone } from '../../ui';
@@ -53,6 +53,7 @@ export default function StaffScreen() {
   const [sessionsFor, setSessionsFor] = useState<Staff | null>(null);
   const [sessionsLoad, setSessionsLoad] = useState<SessionsLoad>({ status: 'loading' });
   const [endingSessions, setEndingSessions] = useState(false);
+  const [closingShift, setClosingShift] = useState<Staff | null>(null);
 
   useEffect(() => {
     if (meStatus === 'idle') {
@@ -188,7 +189,8 @@ export default function StaffScreen() {
                   return survivor;
                 }
                 if (s.id === from.id) {
-                  return { ...s, merged_into: survivor.id, merged_into_name: survivor.display_name };
+                  // The merge also blocks the record and closes its shift (tech.md §7 v13, P10).
+                  return { ...s, merged_into: survivor.id, merged_into_name: survivor.display_name, blocked: true, on_shift: false, shift_started_at: null };
                 }
                 return s;
               }),
@@ -216,7 +218,24 @@ export default function StaffScreen() {
     }
   };
 
-  const pending = load.status === 'ready' ? load.staff.filter((m) => m.role === 'master' && !m.confirmed) : [];
+  const closeShift = async (member: Staff) => {
+    setBusy(member.id);
+    try {
+      await forceEndShift(member.id);
+      setLoad((l) =>
+        l.status === 'ready'
+          ? { status: 'ready', staff: l.staff.map((s) => (s.id === member.id ? { ...s, on_shift: false, shift_started_at: null } : s)) }
+          : l,
+      );
+      setNotice({ message: t.endShiftDone(member.display_name), tone: 'green' });
+    } catch (err) {
+      fail(err, () => void closeShift(member));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pending = load.status === 'ready' ? load.staff.filter((m) => m.role === 'master' && !m.confirmed && m.merged_into === null) : [];
   const locked = offline || busy !== null;
   const otherMasters =
     load.status === 'ready' && merging !== null ? load.staff.filter((s) => s.role === 'master' && s.merged_into === null && s.id !== merging.id) : [];
@@ -283,6 +302,9 @@ export default function StaffScreen() {
                         <Badge title={ru.profile.roles[member.role]} tone={member.role === 'master' ? 'neutral' : 'accent'} />
                       )}
                       {member.id === me.staff.id && <Badge title={t.you} tone="neutral" icon="user" />}
+                      {member.shift_started_at !== null && (
+                        <Badge title={t.onShift(clockTime(Date.parse(member.shift_started_at), me.venue.timezone))} tone="green" icon="check" />
+                      )}
                       {member.blocked && <Badge title={t.blocked} tone="red" icon="alert" />}
                     </div>
                     {!merged && can.block && (
@@ -326,6 +348,10 @@ export default function StaffScreen() {
                         ) : (
                           <Button title={t.block} onClick={() => setBlocking(member)} variant="gdan" size="sm" icon="stop" loading={busy === member.id} disabled={locked} />
                         ))}
+                      {/* One's own shift ends in the hall bar (tech.md §12 v14). */}
+                      {member.on_shift && member.id !== me.staff.id && (
+                        <Button title={t.endShift} onClick={() => setClosingShift(member)} variant="sec" size="sm" loading={busy === member.id} disabled={locked} />
+                      )}
                       {canMerge && <Button title={t.merge} onClick={() => setMerging(member)} variant="sec" size="sm" disabled={locked} />}
                       <Button
                         title={t.devices}
@@ -363,6 +389,20 @@ export default function StaffScreen() {
         }}
         onCancel={() => setBlocking(null)}
         destructive
+      />
+      <ConfirmDialog
+        open={closingShift !== null}
+        title={t.endShiftTitle}
+        message={closingShift === null ? '' : t.endShiftMessage(closingShift.display_name)}
+        confirmTitle={t.endShiftConfirm}
+        onConfirm={() => {
+          const member = closingShift;
+          setClosingShift(null);
+          if (member !== null) {
+            void closeShift(member);
+          }
+        }}
+        onCancel={() => setClosingShift(null)}
       />
       <Sheet open={renaming !== null} onClose={() => setRenaming(null)} title={t.renameTitle}>
         <div className={styles.stack}>
