@@ -23,6 +23,7 @@ import (
 	"shisha/server/internal/push"
 	"shisha/server/internal/realtime"
 	"shisha/server/internal/scheduler"
+	"shisha/server/internal/shift"
 	"shisha/server/internal/staff"
 	"shisha/server/internal/store"
 	"shisha/server/internal/venue"
@@ -112,9 +113,10 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 	layoutRepo := layout.NewRepository()
 	hookahRepo := hookah.NewRepository()
 	pushRepo := push.NewRepository()
+	shiftRepo := shift.NewRepository()
 
 	hub := realtime.NewHub(time.Now, a.logger)
-	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, issuer, hub, time.Now, staff.NewJoinLimits(a.cfg.AddrLimits, a.logger))
+	staffSvc := staff.NewService(pool, staffRepo, venueRepo, layoutRepo, hub, issuer, hub, time.Now, staff.NewJoinLimits(a.cfg.AddrLimits, a.logger))
 	venueSvc := venue.NewService(venue.Config{Pool: pool, Venues: venueRepo, Halls: layoutRepo, Bus: hub, Clock: time.Now})
 	accountSvc := account.NewService(account.Config{
 		Pool:       pool,
@@ -137,6 +139,10 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		Pool: pool, Hookahs: hookahRepo, Layout: layoutRepo, Venues: venueRepo,
 		Bus: hub, Presence: hub, Clock: time.Now, Writes: hookahWrites,
 	})
+	shiftSvc := shift.NewService(shift.Config{
+		Pool: pool, Shifts: shiftRepo, Staff: staffRepo, Hookahs: hookahRepo, Halls: layoutRepo,
+		Bus: hub, Clock: time.Now, Writes: hookahWrites,
+	})
 
 	registrars := []httpx.Registrar{
 		account.NewHandler(accountSvc, cookies),
@@ -144,6 +150,7 @@ func wire(a app, pool *pgxpool.Pool) (http.Handler, []runner) {
 		venue.NewHandler(venueSvc, guard),
 		layout.NewHandler(layoutSvc, guard),
 		hookah.NewHandler(hookahSvc, guard),
+		shift.NewHandler(shiftSvc, guard),
 		push.NewHandler(a.cfg.VAPIDPublicKey, push.NewService(pool, pushRepo, time.Now), guard),
 		realtime.NewHandler(realtime.HandlerConfig{
 			Hub:            hub,

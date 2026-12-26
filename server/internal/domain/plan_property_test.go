@@ -38,14 +38,18 @@ func validPlan(t *rapid.T) domain.Plan {
 	steps = append(steps[:at], append([]domain.PlanStep{expire}, steps[at:]...)...)
 
 	grace := rapid.IntRange(30, 900).Draw(t, "grace")
+	// escalate_after_sec must leave room below missed_after_sec's 3600 ceiling (tech.md §7 v13):
+	// grace_sec + escalate_after_sec < missed_after_sec <= 3600.
+	escalate := rapid.IntRange(30, 3600-grace-1).Draw(t, "escalate_after")
 	return domain.Plan{
-		Version:         1,
-		Steps:           steps,
-		WarnBeforeSec:   rapid.IntRange(0, 300).Draw(t, "warn"),
-		GraceSec:        grace,
-		MissedAfterSec:  rapid.IntRange(grace+1, 3600).Draw(t, "missed_after"),
-		PushRepeatSec:   rapid.IntRange(60, 900).Draw(t, "push_repeat"),
-		PushMaxAttempts: rapid.IntRange(1, 10).Draw(t, "push_max"),
+		Version:          1,
+		Steps:            steps,
+		WarnBeforeSec:    rapid.IntRange(0, 300).Draw(t, "warn"),
+		GraceSec:         grace,
+		MissedAfterSec:   rapid.IntRange(grace+escalate+1, 3600).Draw(t, "missed_after"),
+		EscalateAfterSec: escalate,
+		PushRepeatSec:    rapid.IntRange(60, 900).Draw(t, "push_repeat"),
+		PushMaxAttempts:  rapid.IntRange(1, 10).Draw(t, "push_max"),
 	}
 }
 
@@ -161,6 +165,12 @@ func TestValidatePlanRejectsBrokenPlans(t *testing.T) {
 		}},
 		{"push attempts out of range", func(t *rapid.T, p *domain.Plan) {
 			p.PushMaxAttempts = rapid.OneOf(rapid.IntRange(-5, 0), rapid.IntRange(11, 100)).Draw(t, "push_max")
+		}},
+		{"escalate_after out of absolute range", func(t *rapid.T, p *domain.Plan) {
+			p.EscalateAfterSec = rapid.OneOf(rapid.IntRange(-10, 29), rapid.IntRange(3601, 10000)).Draw(t, "escalate_after")
+		}},
+		{"escalate_after leaves no room before missed_after", func(_ *rapid.T, p *domain.Plan) {
+			p.EscalateAfterSec = p.MissedAfterSec - p.GraceSec
 		}},
 		{"more than twelve steps", func(_ *rapid.T, p *domain.Plan) {
 			for len(p.Steps) <= 12 {

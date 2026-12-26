@@ -34,7 +34,8 @@ var (
 
 // Enqueuer queues push deliveries; push.Repository implements it.
 type Enqueuer interface {
-	EnqueueForEvent(ctx context.Context, q store.Querier, eventID, venueID string, attempt int) (int, error)
+	EnqueueForEvent(ctx context.Context, q store.Querier, eventID, venueID string, attempt int, claimedBy *string) (int, error)
+	EnqueueEscalation(ctx context.Context, q store.Querier, eventID, venueID string) (int, error)
 }
 
 type Config struct {
@@ -74,7 +75,7 @@ func (s *Scheduler) Age(now time.Time) time.Duration {
 
 // TickResult counts what one tick changed. Repeated counts push rounds after the first.
 type TickResult struct {
-	Due, Missed, Expired, Repeated, Queued int
+	Due, Missed, Expired, Repeated, Queued, Escalated, Unclaimed int
 }
 
 // event is one WS message to publish once the transaction that produced it has committed.
@@ -122,6 +123,8 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) (TickResult, error)
 		{"mark_missed", s.markMissed},
 		{"expire", s.expire},
 		{"repeat", s.repeat},
+		{"escalate", s.escalate},
+		{"unclaim_stale", s.unclaimStale},
 	}
 	for _, st := range steps {
 		if err := s.run(ctx, st, now, &res); err != nil {
@@ -166,15 +169,15 @@ func (s *Scheduler) fireDue(ctx context.Context, tx pgx.Tx, now time.Time, res *
 		if err != nil {
 			return nil, err
 		}
-		queued, err := s.cfg.Push.EnqueueForEvent(ctx, tx, ref.EventID, live.VenueID, 1)
-		if err != nil {
-			return nil, err
-		}
-		res.Queued += queued
 		ev, ok := findEvent(live.Hookah, ref.EventID)
 		if !ok {
 			return nil, fmt.Errorf("fired event %s missing from hookah %s", ref.EventID, ref.HookahID)
 		}
+		queued, err := s.cfg.Push.EnqueueForEvent(ctx, tx, ref.EventID, live.VenueID, 1, ev.ClaimedBy)
+		if err != nil {
+			return nil, err
+		}
+		res.Queued += queued
 		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeServiceDue, realtime.ServiceDueData{
 			Event:       ev,
 			HookahID:    live.Hookah.ID,
@@ -238,7 +241,7 @@ func (s *Scheduler) repeat(ctx context.Context, tx pgx.Tx, now time.Time, res *T
 		return nil, err
 	}
 	for _, rep := range repeats {
-		queued, err := s.cfg.Push.EnqueueForEvent(ctx, tx, rep.EventID, rep.VenueID, rep.Attempt)
+		queued, err := s.cfg.Push.EnqueueForEvent(ctx, tx, rep.EventID, rep.VenueID, rep.Attempt, rep.ClaimedBy)
 		if err != nil {
 			return nil, err
 		}
@@ -246,6 +249,45 @@ func (s *Scheduler) repeat(ctx context.Context, tx pgx.Tx, now time.Time, res *T
 	}
 	res.Repeated += len(repeats)
 	return nil, nil
+}
+
+// escalate is scheduler query 5 of tech.md §7 v13 (P3): an unclaimed task red longer than
+// escalate_after_sec pages every on-shift admin once. Nothing is published over WS: escalated_at is
+// bookkeeping the client never sees.
+func (s *Scheduler) escalate(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
+	escalated, err := s.cfg.Hookahs.Escalate(ctx, tx, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range escalated {
+		if _, err := s.cfg.Push.EnqueueEscalation(ctx, tx, ref.EventID, ref.VenueID); err != nil {
+			return nil, err
+		}
+	}
+	res.Escalated += len(escalated)
+	return nil, nil
+}
+
+// unclaimStale is scheduler query 6 of tech.md §7 v14 (P4): a claimed task left unconfirmed for
+// escalate_after_sec since it turned red, or since a later claim, returns to everyone on shift. service.unclaimed undoes the
+// service.claimed the client applied earlier, by event id (tech.md §9 v13).
+func (s *Scheduler) unclaimStale(ctx context.Context, tx pgx.Tx, now time.Time, res *TickResult) ([]event, error) {
+	unclaimed, err := s.cfg.Hookahs.UnclaimStale(ctx, tx, now)
+	if err != nil {
+		return nil, err
+	}
+	var events []event
+	for _, ref := range unclaimed {
+		live, err := s.cfg.Hookahs.Get(ctx, tx, ref.HookahID)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event{live.VenueID, live.Hookah.HallID, realtime.TypeServiceUnclaimed, realtime.ServiceUnclaimedData{
+			EventID: ref.EventID, HookahID: ref.HookahID,
+		}})
+	}
+	res.Unclaimed += len(unclaimed)
+	return events, nil
 }
 
 func findEvent(h domain.Hookah, id string) (domain.ServiceEvent, bool) {

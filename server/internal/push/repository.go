@@ -22,10 +22,13 @@ type Repository struct{}
 
 func NewRepository() *Repository { return &Repository{} }
 
-// EnqueueForEvent queues one delivery per live subscription of the venue's staff: not expired,
-// session not revoked, staff not blocked (tech.md §7 v3). The unique (event, subscription, attempt)
-// makes a second run a no-op, so a repeated tick never sends twice.
-func (r *Repository) EnqueueForEvent(ctx context.Context, q store.Querier, eventID, venueID string, attempt int) (int, error) {
+// EnqueueForEvent queues one delivery per subscription the event's routing reaches (tech.md §7 v13,
+// replacing v3's unconditional venue broadcast for this step): claimedBy nil reaches every on-shift
+// master of the venue, claimedBy set reaches only that staff member, any role, shift or not — taking
+// the task is itself the signal. Every branch still requires a live subscription, an unrevoked
+// session and an unblocked member. The unique (event, subscription, attempt) makes a second run a
+// no-op, so a repeated tick never sends twice.
+func (r *Repository) EnqueueForEvent(ctx context.Context, q store.Querier, eventID, venueID string, attempt int, claimedBy *string) (int, error) {
 	tag, err := q.Exec(ctx, `
 		insert into push_deliveries (service_event_id, subscription_id, attempt, status)
 		select $1, ps.id, $3, 'queued'
@@ -36,9 +39,37 @@ func (r *Repository) EnqueueForEvent(ctx context.Context, q store.Querier, event
 		  and st.blocked_at is null
 		  and ss.revoked_at is null
 		  and ps.expired_at is null
-		on conflict (service_event_id, subscription_id, attempt) do nothing`, eventID, venueID, attempt)
+		  and (
+		    ($4::uuid is not null and st.id = $4)
+		    or ($4::uuid is null and st.role = 'master' and exists (
+		          select 1 from shifts sh where sh.staff_id = st.id and sh.ended_at is null))
+		  )
+		on conflict (service_event_id, subscription_id, attempt) do nothing`, eventID, venueID, attempt, claimedBy)
 	if err != nil {
 		return 0, fmt.Errorf("enqueue pushes for %s: %w", eventID, err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// EnqueueEscalation queues the one-time push of tech.md §7 v13 (P3) to every on-shift admin of the
+// venue, with the same liveness conditions as EnqueueForEvent. Always attempt 1: an event escalates
+// at most once (service_events.escalated_at), so there is never a second round to number.
+func (r *Repository) EnqueueEscalation(ctx context.Context, q store.Querier, eventID, venueID string) (int, error) {
+	tag, err := q.Exec(ctx, `
+		insert into push_deliveries (service_event_id, subscription_id, attempt, status)
+		select $1, ps.id, 1, 'queued'
+		from push_subscriptions ps
+		join staff_sessions ss on ss.id = ps.session_id
+		join staff st on st.id = ss.staff_id
+		where st.venue_id = $2
+		  and st.role = 'admin'
+		  and st.blocked_at is null
+		  and ss.revoked_at is null
+		  and ps.expired_at is null
+		  and exists (select 1 from shifts sh where sh.staff_id = st.id and sh.ended_at is null)
+		on conflict (service_event_id, subscription_id, attempt) do nothing`, eventID, venueID)
+	if err != nil {
+		return 0, fmt.Errorf("enqueue escalation for %s: %w", eventID, err)
 	}
 	return int(tag.RowsAffected()), nil
 }

@@ -247,6 +247,15 @@ function Editor({ venueName, saved, onSaved }: EditorProps) {
               error={errorAt('grace_sec')}
             />
             <Stepper
+              label={t.escalateAfter}
+              value={draft.escalate_after_sec}
+              min={PLAN_LIMITS.escalateAfter.min}
+              max={PLAN_LIMITS.escalateAfter.max}
+              step={30}
+              onChange={(v) => edit({ ...draft, escalate_after_sec: v })}
+              error={errorAt('escalate_after_sec')}
+            />
+            <Stepper
               label={t.missed}
               value={toMinutes(draft.missed_after_sec)}
               min={1}

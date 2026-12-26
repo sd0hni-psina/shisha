@@ -27,8 +27,10 @@ const (
 	TypeServiceClaimed    = "service.claimed"
 	TypeServiceConfirmed  = "service.confirmed"
 	TypeServiceMissed     = "service.missed"
+	TypeServiceUnclaimed  = "service.unclaimed"
 	TypePlanUpdated       = "plan.updated"
 	TypeLayoutUpdated     = "layout.updated"
+	TypeStaffUpdated      = "staff.updated"
 	TypePong              = "pong"
 	TypeError             = "error"
 )
@@ -116,6 +118,12 @@ type (
 		ObjectID string        `json:"object_id"`
 		Status   domain.Status `json:"status"`
 	}
+	// ServiceUnclaimedData undoes a service.claimed (tech.md §9 v13, P3/P4): a shift ending or a stale
+	// claim expiring both clear claimed_by without changing the event's state or the object's status.
+	ServiceUnclaimedData struct {
+		EventID  string `json:"event_id"`
+		HookahID string `json:"hookah_id"`
+	}
 	PlanUpdatedData struct {
 		Plan domain.Plan `json:"plan"`
 	}
@@ -125,6 +133,11 @@ type (
 		HallID  string              `json:"hall_id"`
 		Hall    domain.Hall         `json:"hall"`
 		Objects []domain.HallObject `json:"objects"`
+	}
+	// StaffUpdatedData tells the member's own devices to read GET /me again (tech.md §9 v14). It names
+	// the member and nothing else: the whole hall hears it, and a role or a block is not its business.
+	StaffUpdatedData struct {
+		StaffID string `json:"staff_id"`
 	}
 	PongData struct {
 		ServerTime time.Time `json:"server_time"`

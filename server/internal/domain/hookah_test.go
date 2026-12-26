@@ -46,10 +46,40 @@ func TestIdempotencyKey(t *testing.T) {
 	}
 }
 
+// tech.md §7 v13, P8: absent means "Сейчас", 0 to 600 seconds is accepted, anything else is a range error.
+func TestStartHookahInputCheck(t *testing.T) {
+	ptr := func(v int) *int { return &v }
+	cases := []struct {
+		name    string
+		offset  *int
+		want    int
+		wantErr bool
+	}{
+		{"absent is now", nil, 0, false},
+		{"zero is now", ptr(0), 0, false},
+		{"two minutes", ptr(120), 120, false},
+		{"the ten minute ceiling", ptr(600), 600, false},
+		{"past the ceiling is a range error", ptr(601), 0, true},
+		{"negative is a range error", ptr(-1), 0, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := domain.StartHookahInput{StartedOffsetSec: tc.offset}.Check()
+			if tc.wantErr {
+				require.ErrorIs(t, err, domain.ErrValidation)
+				require.Equal(t, map[string]string{domain.FieldStartedOffsetSec: domain.ReasonRange}, fields(t, err))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // tech.md §7 v6: the start takes the venue plan, cuts the time to microseconds and plans every event.
 func TestScheduleHookahPlansTheWholeLifetime(t *testing.T) {
 	now := time.Date(2026, 9, 23, 18, 0, 0, 123456789, time.FixedZone("Atyrau", 5*3600))
-	s, err := domain.ScheduleHookah(domain.DefaultPlan(), now)
+	s, err := domain.ScheduleHookah(domain.DefaultPlan(), now, 0)
 	require.NoError(t, err)
 
 	started := time.Date(2026, 9, 23, 13, 0, 0, 123456000, time.UTC)
@@ -63,10 +93,24 @@ func TestScheduleHookahPlansTheWholeLifetime(t *testing.T) {
 	require.Equal(t, []int{5, 15, 30, 45, 60, 75, 80}, minutes, "the 5, 15 and 30 minute tasks of the scenario")
 }
 
+// tech.md §7 v13, P8: a backdated start shifts started_at, expires_at and every due_at together, and
+// a step whose offset is inside the backdate window materializes already in the past.
+func TestScheduleHookahBackdatesStartedAtAndEveryDueAt(t *testing.T) {
+	now := time.Date(2026, 9, 23, 18, 11, 0, 0, time.UTC)
+	s, err := domain.ScheduleHookah(domain.DefaultPlan(), now, 360)
+	require.NoError(t, err)
+
+	require.Equal(t, 360, s.StartedOffsetSec)
+	wantStarted := now.Add(-6 * time.Minute)
+	require.Equal(t, wantStarted, s.StartedAt)
+	require.Equal(t, wantStarted.Add(80*time.Minute), s.ExpiresAt)
+	require.True(t, s.Events[0].DueAt.Before(now), "the 5-minute check backdated 6 minutes is already a minute due")
+}
+
 func TestScheduleHookahRefusesABrokenPlanAsInternal(t *testing.T) {
 	p := domain.DefaultPlan()
 	p.Steps = p.Steps[:1]
-	_, err := domain.ScheduleHookah(p, time.Now())
+	_, err := domain.ScheduleHookah(p, time.Now(), 0)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, domain.ErrPlanInvalid, "a master cannot fix the venue plan")
 }
@@ -76,9 +120,17 @@ func TestScheduleHookahProperties(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := validPlan(t)
 		now := drawStart(t).Add(time.Duration(rapid.IntRange(0, 999).Draw(t, "ns")))
-		s, err := domain.ScheduleHookah(p, now)
+		offset := rapid.IntRange(0, domain.MaxStartedOffsetSec).Draw(t, "offset_sec")
+		s, err := domain.ScheduleHookah(p, now, offset)
 		if err != nil {
 			t.Fatalf("valid plan refused: %v", err)
+		}
+		if s.StartedOffsetSec != offset {
+			t.Fatalf("started_offset_sec %d, want %d", s.StartedOffsetSec, offset)
+		}
+		wantStarted := now.Add(-time.Duration(offset) * time.Second).Truncate(time.Microsecond)
+		if !s.StartedAt.Equal(wantStarted) {
+			t.Fatalf("started_at %s, want %s", s.StartedAt, wantStarted)
 		}
 		if s.StartedAt.Nanosecond()%1000 != 0 {
 			t.Fatalf("started_at %s has sub-microsecond digits", s.StartedAt)

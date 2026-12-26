@@ -56,6 +56,7 @@ const PLAN_REASONS: ReadonlySet<string> = new Set<PlanInvalidReason>([
   'steps_count', 'step_kind_invalid', 'step_title_length', 'step_offset_range', 'step_repeat_range',
   'expire_missing', 'expire_duplicate', 'expire_repeat', 'expire_not_last',
   'grace_range', 'warn_before_range', 'missed_after_range', 'push_repeat_range', 'push_attempts_range',
+  'escalate_after_range',
 ]);
 
 /** details of a plan_invalid answer (tech.md §8 v8), or null when err is anything else. */

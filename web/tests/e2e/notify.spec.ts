@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 import { ru } from '../../src/i18n/ru';
+import { confirmMaster } from './staff';
 import { emulateStandalone } from './standalone';
 
 // The mockup venue of server/seed (tech.md §14 v4).
@@ -54,7 +55,7 @@ async function freshHall(request: APIRequestContext): Promise<string> {
 
 type Master = { page: Page; name: string };
 
-async function master(browser: Browser, hall: string, permissions: string[] = []): Promise<Master> {
+async function master(browser: Browser, request: APIRequestContext, hall: string, permissions: string[] = []): Promise<Master> {
   const context = await browser.newContext({ viewport: PORTRAIT, permissions });
   await emulateStandalone(context);
   const page = await context.newPage();
@@ -67,6 +68,7 @@ async function master(browser: Browser, hall: string, permissions: string[] = []
   await page.getByRole('button', { name: new RegExp(hall) }).click();
   await expect(page).toHaveURL(/\/hall\/[0-9a-f-]+$/);
   await expect(page.getByRole('heading', { name: hall })).toBeVisible();
+  await confirmMaster(request, page, name);
   return { page, name };
 }
 
@@ -85,8 +87,8 @@ async function startOn(page: Page, label: string): Promise<void> {
 test('a confirmation on one phone shows on the other and keeps the next deadline', async ({ browser, request }) => {
   test.setTimeout(60_000);
   const hall = await freshHall(request);
-  const a = await master(browser, hall);
-  const b = await master(browser, hall);
+  const a = await master(browser, request, hall);
+  const b = await master(browser, request, hall);
   try {
     await startOn(a.page, '15');
     await object(b.page, '15', status.green).click();
@@ -168,8 +170,8 @@ test.describe('in Chromium', () => {
   test('the buttons of a notification take and finish a task without opening the app', async ({ browser, request }) => {
     test.setTimeout(60_000);
     const hall = await freshHall(request);
-    const a = await master(browser, hall);
-    const b = await master(browser, hall);
+    const a = await master(browser, request, hall);
+    const b = await master(browser, request, hall);
     try {
       await startOn(a.page, '16');
       await a.page.keyboard.press('Escape');
@@ -197,7 +199,7 @@ test.describe('in Chromium', () => {
   // tech.md §17 slice 4: with the app open the master gets a banner with a sound, not a second notification.
   test('an open app turns a push into a banner, and the profile records its arrival', async ({ browser, request }) => {
     const hall = await freshHall(request);
-    const a = await master(browser, hall, ['notifications']);
+    const a = await master(browser, request, hall, ['notifications']);
     try {
       await waitForControl(a.page);
       const context = a.page.context();

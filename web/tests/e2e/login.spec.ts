@@ -61,7 +61,9 @@ test.describe('in the installed app', () => {
   test('a master joins by code and name, picks a hall and stays in after a restart', async ({ page }) => {
     const name = uniqueName('Мастер');
     await joinAs(page, name);
-    await expect(page.getByText(JOIN_CODE)).toBeVisible();
+    await expect(page.getByText(name)).toBeVisible();
+    // tech.md §7 v13, T6: the code is the administrators' to give out.
+    await expect(page.getByText(JOIN_CODE)).toHaveCount(0);
 
     // A restart drops the in-memory token; the hk_rt cookie brings the session back without a screen.
     await page.reload();

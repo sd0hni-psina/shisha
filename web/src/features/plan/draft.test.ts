@@ -16,6 +16,7 @@ const plan: Plan = {
   warn_before_sec: 60,
   grace_sec: 120,
   missed_after_sec: 600,
+  escalate_after_sec: 180,
   push_repeat_sec: 120,
   push_max_attempts: 3,
 };

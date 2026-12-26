@@ -62,11 +62,11 @@ func TestEnqueueQueuesOneDeliveryPerLiveSubscriptionOnce(t *testing.T) {
 	pool, res, ev := dueEvent(t)
 	repo := push.NewRepository()
 
-	n, err := repo.EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	n, err := repo.EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	require.Equal(t, 3, n)
 
-	again, err := repo.EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	again, err := repo.EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	require.Zero(t, again, "a repeated tick sends no second push (tech.md §10)")
 	require.Equal(t, map[string]string{endpoint1: "queued", endpoint2: "queued", endpoint3: "queued"}, statuses(ctx, t, pool, ev.EventID))
@@ -82,11 +82,11 @@ func TestEnqueueSkipsDeadSubscriptionsAndOtherVenues(t *testing.T) {
 	_, err = pool.Exec(ctx, `update staff set blocked_at = now() where id = $1`, res.Staff["Айгерим"])
 	require.NoError(t, err)
 
-	n, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	n, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	require.Zero(t, n)
 
-	n, err = push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, "00000000-0000-4000-8000-000000000000", 1)
+	n, err = push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, "00000000-0000-4000-8000-000000000000", 1, nil)
 	require.NoError(t, err)
 	require.Zero(t, n)
 }
@@ -101,7 +101,7 @@ func newWorker(pool *pgxpool.Pool, sender push.Sender) *push.Worker {
 func TestWorkerSendsEachDeliveryOnce(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	w := newWorker(pool, fake)
@@ -149,7 +149,7 @@ func delivery1(ctx context.Context, t *testing.T, pool *pgxpool.Pool, eventID, e
 func TestWorkerHandlesPushServiceErrors(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	fake.Respond(endpoint1, http.StatusGone)
@@ -180,7 +180,7 @@ func TestWorkerHandlesPushServiceErrors(t *testing.T) {
 func TestWorkerRetriesAfterFiveFifteenAndFortyFiveSecondsThenGivesUp(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	fake.Respond(endpoint2, http.StatusTooManyRequests)
@@ -217,7 +217,7 @@ func TestWorkerRetriesAfterFiveFifteenAndFortyFiveSecondsThenGivesUp(t *testing.
 func TestWorkerDeliversOnARetry(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	fake.Respond(endpoint2, http.StatusInternalServerError)
@@ -240,7 +240,7 @@ func TestWorkerDeliversOnARetry(t *testing.T) {
 func TestWorkerRetriesTransportFailures(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	fake.Fail(endpoint3, errors.New("dial tcp: i/o timeout"))
@@ -259,7 +259,7 @@ func TestWorkerRetriesTransportFailures(t *testing.T) {
 func TestWorkerGivesUpOnOtherClientErrors(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	fake.Respond(endpoint1, http.StatusForbidden)
@@ -276,7 +276,7 @@ func TestWorkerGivesUpOnOtherClientErrors(t *testing.T) {
 func TestWorkerDropsARetryOfASettledTask(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	fake.Respond(endpoint2, http.StatusTooManyRequests)
@@ -298,7 +298,7 @@ func TestWorkerDropsARetryOfASettledTask(t *testing.T) {
 func TestWorkerDoesNotPushASettledTask(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `update service_events set state = 'confirmed', confirmed_at = now() where id = $1`, ev.EventID)
 	require.NoError(t, err)
@@ -341,7 +341,7 @@ func (d *delayedSender) Send(ctx context.Context, sub push.Subscription, p push.
 func TestSlowEndpointDoesNotDelaySiblingDeliveries(t *testing.T) {
 	ctx := t.Context()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 
 	const delay = 200 * time.Millisecond
@@ -368,7 +368,7 @@ func TestWakeRunsATickWithoutWaitingForTheTicker(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	pool, res, ev := dueEvent(t)
-	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1)
+	_, err := push.NewRepository().EnqueueForEvent(ctx, pool, ev.EventID, res.VenueID, 1, nil)
 	require.NoError(t, err)
 	fake := push.NewFakeSender(slog.New(slog.DiscardHandler))
 	w := push.NewWorker(push.WorkerConfig{

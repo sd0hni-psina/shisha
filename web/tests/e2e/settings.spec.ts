@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 
 import { ru } from '../../src/i18n/ru';
+import { confirmMaster } from './staff';
 import { emulateStandalone } from './standalone';
 
 // The mockup venue of server/seed (tech.md §14 v4).
@@ -39,10 +40,10 @@ async function freshHall(request: APIRequestContext, sortOrder = 60): Promise<Ha
   return { id, name, token };
 }
 
-type MasterOptions = { name?: string; watch?: (page: Page) => void };
+type MasterOptions = { name?: string; watch?: (page: Page) => void; confirm?: boolean };
 
 /** A master on a phone held upright; watch runs before the first navigation, so it sees the first socket. */
-async function master(browser: Browser, hall: Hall, { name = `Мастер ${randomUUID().slice(0, 6)}`, watch }: MasterOptions = {}): Promise<Page> {
+async function master(browser: Browser, request: APIRequestContext, hall: Hall, { name = `Мастер ${randomUUID().slice(0, 6)}`, watch, confirm = true }: MasterOptions = {}): Promise<Page> {
   const context = await browser.newContext({ viewport: PORTRAIT });
   await emulateStandalone(context);
   const page = await context.newPage();
@@ -51,6 +52,9 @@ async function master(browser: Browser, hall: Hall, { name = `Мастер ${ran
   await page.getByRole('button', { name: new RegExp(hall.name) }).click();
   await expect(page).toHaveURL(new RegExp(`/hall/${hall.id}$`));
   await expect(page.getByRole('heading', { name: new RegExp(hall.name) })).toBeVisible();
+  if (confirm) {
+    await confirmMaster(request, page, name);
+  }
   return page;
 }
 
@@ -81,7 +85,7 @@ const object = (page: Page, label: string, word: string): Locator => page.getByR
 test('a saved plan reaches a master by plan.updated', async ({ browser, request }) => {
   const hall = await freshHall(request);
   const received: string[] = [];
-  const m = await master(browser, hall, { watch: (p) => p.on('websocket', (ws) => ws.on('framereceived', (f) => received.push(String(f.payload)))) });
+  const m = await master(browser, request, hall, { watch: (p) => p.on('websocket', (ws) => ws.on('framereceived', (f) => received.push(String(f.payload)))) });
   const o = await owner(browser);
   try {
     const title = `Замените чашу ${randomUUID().slice(0, 6)}`;
@@ -104,7 +108,7 @@ test('a saved plan reaches a master by plan.updated', async ({ browser, request 
 test('a blocked master drops to /join and the code refuses them', async ({ browser, request }) => {
   const hall = await freshHall(request);
   const name = `Мастер ${randomUUID().slice(0, 6)}`;
-  const m = await master(browser, hall, { name });
+  const m = await master(browser, request, hall, { name });
   const o = await owner(browser);
   try {
     await o.goto('/settings/staff');
@@ -123,6 +127,43 @@ test('a blocked master drops to /join and the code refuses them', async ({ brows
   }
 });
 
+// tech.md §19 slice 8: a new name sees the hall without actions until an administrator confirms it, and
+// the phone follows the confirmation and a shift the administrator closes without a restart.
+test('a new master waits for the confirmation, and a forgotten shift is closed for them', async ({ browser, request }) => {
+  const hall = await freshHall(request);
+  const name = `Мастер ${randomUUID().slice(0, 6)}`;
+  const m = await master(browser, request, hall, { name, confirm: false });
+  const o = await owner(browser);
+  try {
+    await expect(m.getByText(ru.hall.shift.pending)).toBeVisible();
+    await object(m, '15', status.free).click();
+    await expect(m.getByRole('dialog')).toBeVisible();
+    await expect(m.getByRole('dialog').getByRole('button', { name: ru.hookah.start })).toHaveCount(0);
+
+    await o.goto('/settings/staff');
+    // The innermost block that holds both the name and «Подтвердить» is the member's row.
+    await o.locator('[class*="_memberHead_"]').filter({ hasText: name }).getByRole('button', { name: ru.staff.confirm }).click();
+    await expect(o.getByText(ru.staff.confirmedDone(name))).toBeVisible();
+    await expect(m.getByRole('dialog').getByRole('button', { name: ru.hookah.start })).toBeVisible();
+    await m.keyboard.press('Escape');
+
+    await m.getByRole('button', { name: ru.hall.shift.start }).click();
+    const onShift = m.getByRole('button', { name: /^На смене с \d\d:\d\d$/ });
+    await expect(onShift).toBeVisible();
+
+    await o.reload();
+    const card = o.locator('[class*="_member_"]').filter({ hasText: name });
+    await card.getByRole('button', { name: ru.staff.endShift }).click();
+    await o.getByRole('dialog', { name: ru.staff.endShiftTitle }).getByRole('button', { name: ru.staff.endShiftConfirm }).click();
+    await expect(o.getByText(ru.staff.endShiftDone(name))).toBeVisible();
+    await expect(onShift).toHaveCount(0);
+    await expect(m.getByRole('button', { name: ru.hall.shift.start })).toBeVisible();
+  } finally {
+    await m.context().close();
+    await o.context().close();
+  }
+});
+
 // tech.md §17 slice 5 and §9 v8: the hall name opens the halls, the pick redraws the screen and moves
 // the same socket to the new room.
 test('the hall name switches halls on the same socket', async ({ browser, request }) => {
@@ -130,7 +171,7 @@ test('the hall name switches halls on the same socket', async ({ browser, reques
   const second = await freshHall(request, 62);
   const sockets: string[] = [];
   const sent: string[] = [];
-  const m = await master(browser, first, {
+  const m = await master(browser, request, first, {
     watch: (p) =>
       p.on('websocket', (ws) => {
         sockets.push(ws.url());
@@ -158,7 +199,7 @@ test('the hall name switches halls on the same socket', async ({ browser, reques
 // back what happened meanwhile.
 test('offline shows the banner, holds the buttons and the snapshot restores the hall', async ({ browser, request }) => {
   const hall = await freshHall(request);
-  const m = await master(browser, hall);
+  const m = await master(browser, request, hall);
   try {
     await expect(object(m, '15', status.free)).toBeVisible();
     await m.context().setOffline(true);

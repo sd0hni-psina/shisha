@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { EventKind, EventState, HallObject, Hookah, ServiceEvent } from '../api/types';
-import { confirmableEvents, hallStats, hallTasks, hookahStatus, lifeProgress, objectCaption, objectStatuses, upcomingTasks } from './tasks';
+import { confirmableEvents, hallStats, hallTasks, hookahStatus, lifeProgress, missedCount, missedTasks, objectCaption, objectStatuses, upcomingTasks } from './tasks';
 
 const T0 = Date.parse('2026-09-23T18:00:00Z');
 const at = (minutes: number, seconds = 0) => T0 + minutes * 60_000 + seconds * 1000;
@@ -21,7 +21,7 @@ const ev = (minute: number, state: EventState, kind: EventKind = 'shake', title 
 // A hookah started at T0 under the default thresholds: warn 60 s, grace 120 s, life 1:20.
 const hookah = (id: string, objectId: string, events: ServiceEvent[], over: Partial<Hookah> = {}): Hookah => ({
   id, object_id: objectId, hall_id: 'h', state: 'active', started_at: iso(T0), expires_at: iso(at(80)), finished_at: null,
-  started_by: 's', started_by_name: 'Ерлан', status: 'green', warn_before_sec: 60, grace_sec: 120,
+  started_by: 's', started_by_name: 'Ерлан', started_offset_sec: 0, status: 'green', warn_before_sec: 60, grace_sec: 120,
   events: events.map((e) => ({ ...e, hookah_id: id })), ...over,
 });
 
@@ -152,6 +152,53 @@ describe('upcomingTasks', () => {
   it('leaves out expired hookahs and partitions', () => {
     const hookahs = [hookah('a', '15', [ev(80, 'pending', 'expire')], { state: 'expired' }), hookah('b', 'wall', [ev(30, 'pending')])];
     expect(upcomingTasks(objects, hookahs, [])).toEqual([]);
+  });
+});
+
+// tech.md §12 v13, P3: a missed event stays missed, so the group never changes without a new snapshot.
+describe('missedTasks', () => {
+  it('lists one informational row per missed event, never claimed and never confirmable', () => {
+    const missedEvent = ev(5, 'missed', 'check');
+    const h = hookah('k', '15', [missedEvent, ev(15, 'due')]);
+    expect(missedTasks(objects, [h])).toEqual([
+      {
+        key: missedEvent.id,
+        objectId: '15',
+        hookahId: 'k',
+        kind: 'check',
+        title: 'Стряхните угли',
+        deadlineMs: at(5),
+        tone: 'red',
+        eventId: null,
+        claimedBy: null,
+        claimedByMe: false,
+        confirmable: false,
+      },
+    ]);
+  });
+
+  it('sorts by deadline, then by object label, like the other groups', () => {
+    const hookahs = [hookah('a', '15', [ev(15, 'missed')]), hookah('b', '10', [ev(10, 'missed')]), hookah('c', '2', [ev(15, 'missed')])];
+    expect(missedTasks(objects, hookahs).map((t) => t.objectId)).toEqual(['10', '2', '15']);
+  });
+
+  it('ignores hookahs off the hall and events that are not missed', () => {
+    const live = hookah('a', '15', [ev(5, 'due'), ev(10, 'confirmed'), ev(15, 'pending')]);
+    const gone = hookah('b', 'gone', [ev(5, 'missed')]);
+    expect(missedTasks(objects, [live, gone])).toEqual([]);
+  });
+});
+
+describe('missedCount', () => {
+  it('sums missed events across every hookah given', () => {
+    const a = hookah('a', '15', [ev(5, 'missed'), ev(10, 'due')]);
+    const b = hookah('b', '10', [ev(5, 'missed'), ev(15, 'missed')]);
+    expect(missedCount([a, b])).toBe(3);
+  });
+
+  it('is zero without a missed event, partitions and all', () => {
+    expect(missedCount([hookah('a', '15', [ev(5, 'due')])])).toBe(0);
+    expect(missedCount([])).toBe(0);
   });
 });
 

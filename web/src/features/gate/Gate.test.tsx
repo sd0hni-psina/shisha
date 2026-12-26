@@ -36,7 +36,10 @@ function session(status: SessionStatus) {
 
 const hall = (id: string) => ({ id, venue_id: 'v', name: id, field_w: 160, field_h: 100, sort_order: 0 });
 const me = (halls: string[]): Me => ({
-  staff: { id: 's', venue_id: 'v', display_name: 'Ерлан', role: 'master', theme: 'dark', blocked: false },
+  staff: {
+    id: 's', venue_id: 'v', display_name: 'Ерлан', role: 'master', theme: 'dark', blocked: false,
+    confirmed: true, merged_into: null, merged_into_name: null, on_shift: false, shift_started_at: null,
+  },
   venue: { id: 'v', name: 'Кальянная', join_code: '4815', timezone: 'Asia/Atyrau' },
   halls: halls.map(hall),
 });

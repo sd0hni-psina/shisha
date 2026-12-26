@@ -5,6 +5,8 @@ import * as api from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { tokenExpiresAt } from '../api/token';
 import type { AccountSession, JoinSession } from '../api/types';
+import { closeNotifications } from '../push/notifications';
+import { clearBadge } from '../push/registration';
 import type { PushSyncDeps } from '../push/sync';
 import { serverNow } from '../ws/clock';
 import { useMeStore } from './me';
@@ -74,6 +76,9 @@ export const useSessionStore = create<SessionState>(() => ({
     return session;
   },
   logout: async () => {
+    // tech.md §12 v13, T6: cleared before the store and token, so the device shows nothing of a
+    // session that is already gone even if the server call that follows fails.
+    await Promise.all([closeNotifications(() => true), clearBadge()]);
     await api.logout();
     signedOut();
   },

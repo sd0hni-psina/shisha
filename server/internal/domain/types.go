@@ -207,6 +207,17 @@ type Staff struct {
 	Theme       Theme  `json:"theme"`
 	// Blocked mirrors blocked_at is not null.
 	Blocked bool `json:"blocked"`
+	// Confirmed mirrors confirmed_at is not null (tech.md §7 v13, P10): a new master from POST /join
+	// that did not match an existing one waits here before they may mutate the hall.
+	Confirmed bool `json:"confirmed"`
+	// MergedInto is the staff id this record was folded into (tech.md §7 v13, P10), null until then.
+	MergedInto *string `json:"merged_into"`
+	// MergedIntoName is MergedInto's display_name, for the staff screen's badge; null alongside it.
+	MergedIntoName *string `json:"merged_into_name"`
+	// OnShift and ShiftStartedAt answer GET /me's "is my shift open" question (tech.md §7 v13, P2): a
+	// cold start otherwise has no way to know before the member taps a button themselves.
+	OnShift        bool       `json:"on_shift"`
+	ShiftStartedAt *time.Time `json:"shift_started_at"`
 }
 
 // Venue is the public part of a venue (tech.md §11 Venue).
@@ -294,6 +305,15 @@ type PushState struct {
 	LastSentAt *time.Time `json:"last_sent_at"`
 }
 
+// StaffSession is one entry of GET /staff/{staff_id}/sessions (tech.md §11 v13, T6): a device, without
+// its refresh token hash.
+type StaffSession struct {
+	ID         string    `json:"id"`
+	UserAgent  *string   `json:"user_agent"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
 // HallObject is a table, bar seat or partition on a hall map (tech.md §11 HallObject).
 type HallObject struct {
 	ID       string     `json:"id"`
@@ -339,7 +359,10 @@ type Hookah struct {
 	FinishedAt    *time.Time  `json:"finished_at"`
 	StartedBy     string      `json:"started_by"`
 	StartedByName string      `json:"started_by_name"`
-	Status        Status      `json:"status"`
+	// StartedOffsetSec is how far started_at was backdated by "2 мин назад" / "5 мин назад" (tech.md
+	// §7 v13, P8); 0 for "Сейчас".
+	StartedOffsetSec int    `json:"started_offset_sec"`
+	Status           Status `json:"status"`
 	// WarnBeforeSec and GraceSec repeat the hookah's plan_snapshot (tech.md §11 v6): the client
 	// recomputes the status between messages with the plan the hookah runs on.
 	WarnBeforeSec int            `json:"warn_before_sec"`

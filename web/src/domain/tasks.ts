@@ -173,6 +173,39 @@ export function upcomingTasks(objects: HallObject[], hookahs: Hookah[], tasks: T
   return out.sort(byUrgency(labels));
 }
 
+/**
+ * The «Пропущено» group (tech.md §12 v13, P3): one informational row per missed event, by deadline then
+ * by object label like the other groups. Nothing here is actionable, so eventId stays null: a missed
+ * event offers neither a claim nor a confirm.
+ */
+export function missedTasks(objects: HallObject[], hookahs: Hookah[]): Task[] {
+  const labels = serviceable(objects);
+  const out: Task[] = [];
+  for (const h of hookahs) {
+    if (!labels.has(h.object_id)) {
+      continue;
+    }
+    for (const e of h.events) {
+      if (e.state === 'missed') {
+        out.push({
+          key: e.id,
+          objectId: h.object_id,
+          hookahId: h.id,
+          kind: e.kind,
+          title: e.title,
+          deadlineMs: ms(e.due_at),
+          tone: 'red',
+          eventId: null,
+          claimedBy: null,
+          claimedByMe: false,
+          confirmable: false,
+        });
+      }
+    }
+  }
+  return out.sort(byUrgency(labels));
+}
+
 export type HallStats = { occupied: number; serviceable: number; soon: number; late: number };
 
 /** The three Stat of the landscape layout: «Занято» N/M, «Скоро» and «Просрочено» by object status. */
@@ -192,6 +225,23 @@ export function hallStats(objects: HallObject[], hookahs: Hookah[], nowMs: numbe
     }
   }
   return stats;
+}
+
+/**
+ * Count of missed events across every live hookah, for the hall bar's «Пропущено N» badge (tech.md
+ * §12 v13, P3). A missed event stays missed for the rest of the hookah's life, so unlike hallStats
+ * this needs no nowMs: the server already decided which events are missed.
+ */
+export function missedCount(hookahs: Hookah[]): number {
+  let n = 0;
+  for (const h of hookahs) {
+    for (const e of h.events) {
+      if (e.state === 'missed') {
+        n += 1;
+      }
+    }
+  }
+  return n;
 }
 
 export type ObjectCaption = { minutes: number; overdue: boolean };

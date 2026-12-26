@@ -46,9 +46,12 @@ func TestStaffRepositoryGetByID(t *testing.T) {
 
 	got, err := repo.GetByID(ctx, pool, res.VenueID, res.Staff["Ерлан"])
 	require.NoError(t, err)
+	// The seed opens a shift for every master at its own now.
+	require.NotNil(t, got.ShiftStartedAt)
 	require.Equal(t, domain.Staff{
 		ID: res.Staff["Ерлан"], VenueID: res.VenueID, DisplayName: "Ерлан",
-		Role: domain.RoleMaster, Theme: domain.ThemeDark, Blocked: false,
+		Role: domain.RoleMaster, Theme: domain.ThemeDark, Blocked: false, Confirmed: true,
+		OnShift: true, ShiftStartedAt: got.ShiftStartedAt,
 	}, got)
 
 	cases := []struct {

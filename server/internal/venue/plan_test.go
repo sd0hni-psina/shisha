@@ -153,7 +153,7 @@ func TestSavingTrimsTitlesAndDropsANullRepeat(t *testing.T) {
 			{"kind": "check", "title": "  Проверьте кальян  ", "offset_sec": 300, "repeat_every_sec": nil},
 			{"kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800},
 		},
-		"warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3,
+		"warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3,
 	}
 	rec := f.do(t, http.MethodPut, f.owner, body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

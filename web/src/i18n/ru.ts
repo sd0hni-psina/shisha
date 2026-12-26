@@ -175,7 +175,7 @@ export const ru = {
   join: {
     title: 'Вход в заведение',
     codeTitle: 'Код заведения',
-    codeHint: 'Четыре цифры. Код знает администратор, он же есть в профиле у любого мастера.',
+    codeHint: 'Четыре цифры. Код знают владелец и администратор.',
     next: 'Далее',
     nameTitle: 'Как вас зовут',
     nameLabel: 'Имя',
@@ -309,6 +309,17 @@ export const ru = {
     occupied: (n: number, total: number) => `${n}/${total}`,
     // Caption under an object on the map, tech.md §7 v6: "18м" from the start, "+2м" overdue.
     caption: (minutes: number, overdue: boolean) => `${overdue ? '+' : ''}${minutes}м`,
+    // The hall bar shift badge, tech.md §12 v13 (P2).
+    shift: {
+      start: 'Начать смену',
+      onSince: (time: string) => `На смене с ${time}`,
+      pending: 'Ожидает подтверждения',
+      endTitle: 'Закончить смену?',
+      endMessage: 'Задачи, которые вы взяли, станут свободными для остальных.',
+      endConfirm: 'Закончить смену',
+    },
+    // The hall bar missed-count badge, tech.md §12 v13 (P3).
+    missed: (n: number) => `Пропущено ${n}`,
     // The in-app banner of a new task while the app is open (tech.md §10 v7).
     alert: (object: string, task: string) => `${object} · ${task}`,
     alertOpen: 'Открыть',
@@ -325,6 +336,8 @@ export const ru = {
   tasks: {
     attention: 'Требуют внимания',
     next: 'Дальше',
+    // The third group of /hall/:hallId/tasks and the landscape side list, tech.md §12 v13 (P3).
+    missed: 'Пропущено',
     empty: { title: 'Задач нет', message: 'Все кальяны в порядке. Новые задачи появятся здесь.' },
   },
   // The object sheet: start, ring, timeline, transfer, finish (tech.md §12 v6).
@@ -333,6 +346,8 @@ export const ru = {
     seats: (n: number) => `${n} ${plural(n, 'место', 'места', 'мест')}`,
     start: 'Запустить кальян',
     started: 'Кальян запущен',
+    // The backdate control over «Запустить кальян», tech.md §12 v13 (P8).
+    startOffset: { now: 'Сейчас', back2: '2 мин назад', back5: '5 мин назад' },
     transfer: 'Перенести',
     finish: 'Завершить',
     ringLeft: 'до конца кальяна',
@@ -463,6 +478,7 @@ export const ru = {
     thresholds: 'Пороги',
     warn: 'Жёлтый заранее, с',
     grace: 'Красный после срока, с',
+    escalateAfter: 'Эскалация после покраснения, с',
     missed: 'Пропущено после срока, мин',
     pushRepeat: 'Повтор пуша, с',
     pushAttempts: 'Пушей на задачу',
@@ -484,6 +500,7 @@ export const ru = {
       missed_after_range: 'Больше, чем «Красный после срока», и не больше 60 минут',
       push_repeat_range: 'От 60 до 900 секунд',
       push_attempts_range: 'От 1 до 10',
+      escalate_after_range: 'От 30 до 3600 секунд, и должен остаться запас до «Пропущено после срока»',
     },
     errorTitle: 'План не загрузился',
     retry: 'Повторить',
@@ -496,7 +513,7 @@ export const ru = {
     title: 'Персонал',
     back: 'Назад',
     code: 'Код заведения',
-    codeHint: 'Мастера входят по этому коду. Его видит каждый сотрудник в профиле.',
+    codeHint: 'Мастера входят по этому коду. Его видят только владелец и администратор.',
     rotate: 'Сменить код',
     rotateTitle: 'Сменить код?',
     rotateMessage: 'Старый код перестанет работать сразу. Вошедшие сотрудники останутся в приложении.',
@@ -517,6 +534,45 @@ export const ru = {
     retry: 'Повторить',
     offline: 'Нет связи с сервером. Проверьте интернет и повторите.',
     forbidden: { title: 'Нет доступа', message: 'Персоналом управляют владелец и администратор.', action: 'Вернуться' },
+    // tech.md §12 v13 (P10): the pending card above the list, one row per unconfirmed master.
+    pendingTitle: 'Ожидают подтверждения',
+    confirm: 'Подтвердить',
+    confirmedDone: (name: string) => `${name}: подтверждён`,
+    // Rename, tech.md §12 v13 (P10).
+    rename: 'Переименовать',
+    renameTitle: 'Переименовать',
+    renameLabel: 'Имя',
+    save: 'Сохранить',
+    renameDone: (name: string) => `Переименован: ${name}`,
+    // Merge, tech.md §12 v13 (P10): folds a duplicate master record into another master.
+    merge: 'Объединить',
+    mergeTitle: 'С кем объединить',
+    mergeHint: 'История этого сотрудника перейдёт выбранному мастеру, действие не отменить.',
+    mergeNone: 'Других мастеров нет',
+    mergeConfirmTitle: 'Объединить сотрудников?',
+    mergeConfirmMessage: (from: string, into: string) => `${from} потеряет доступ, вся история перейдёт ${into}.`,
+    mergeConfirm: 'Объединить',
+    mergedDone: (from: string, into: string) => `${from} объединён с ${into}`,
+    mergedWith: (name: string) => `Объединён с ${name}`,
+    // A forgotten shift, tech.md §12 v14 (P2).
+    onShift: (time: string) => `На смене с ${time}`,
+    endShift: 'Закрыть смену',
+    endShiftTitle: 'Закрыть смену?',
+    endShiftMessage: (name: string) => `${name} перестанет получать уведомления, взятые задачи вернутся всем на смене.`,
+    endShiftConfirm: 'Закрыть смену',
+    endShiftDone: (name: string) => `${name}: смена закрыта`,
+    // Devices and sessions, tech.md §12 v13 (T6).
+    devices: 'Устройства',
+    devicesTitle: 'Устройства',
+    devicesError: 'Список не загрузился',
+    unknownDevice: 'Неизвестное устройство',
+    noSessions: 'Нет активных сессий',
+    lastSeen: (time: string) => `Последний раз ${time}`,
+    endSessions: 'Завершить сессии',
+    endSessionsTitle: 'Завершить все сессии?',
+    endSessionsMessage: (name: string) => `${name} выйдет из приложения на всех устройствах и сможет войти заново по коду.`,
+    endSessionsConfirm: 'Завершить',
+    endSessionsDone: (name: string) => `${name}: сессии завершены`,
   },
   // The «Нет связи» banner of tech.md §12 v8.
   offline: {
@@ -543,6 +599,7 @@ export const ru = {
     event_not_actionable: 'Эту задачу сейчас нельзя подтвердить',
     plan_invalid: 'План сервиса нарушает ограничения',
     push_subscription_invalid: 'Не удалось включить уведомления на этом устройстве',
+    staff_pending: 'Действие ждёт подтверждения администратора',
     internal: 'Что-то пошло не так. Попробуйте ещё раз',
   },
 } as const;

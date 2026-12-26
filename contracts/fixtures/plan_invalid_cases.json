@@ -11,7 +11,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": null
     },
@@ -23,7 +23,7 @@
           { "kind": "custom", "title": "Я", "offset_sec": 60, "repeat_every_sec": 120 },
           { "kind": "expire", "title": "К", "offset_sec": 61 }
         ],
-        "warn_before_sec": 0, "grace_sec": 30, "missed_after_sec": 31, "push_repeat_sec": 60, "push_max_attempts": 1
+        "warn_before_sec": 0, "grace_sec": 30, "missed_after_sec": 61, "escalate_after_sec": 30, "push_repeat_sec": 60, "push_max_attempts": 1
       },
       "expected": null
     },
@@ -34,7 +34,7 @@
         "steps": [
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": null
     },
@@ -56,7 +56,7 @@
           { "kind": "check", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 900, "repeat_every_sec": 86400 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 86400 }
         ],
-        "warn_before_sec": 300, "grace_sec": 900, "missed_after_sec": 3600, "push_repeat_sec": 900, "push_max_attempts": 10
+        "warn_before_sec": 300, "grace_sec": 900, "missed_after_sec": 3600, "escalate_after_sec": 2699, "push_repeat_sec": 900, "push_max_attempts": 10
       },
       "expected": null
     },
@@ -71,7 +71,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": null
     },
@@ -87,7 +87,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": null
     },
@@ -96,7 +96,7 @@
       "plan": {
         "version": 1,
         "steps": [],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "steps_count", "field": "steps" }
     },
@@ -119,7 +119,7 @@
           { "kind": "check", "title": "Проверьте", "offset_sec": 960 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "steps_count", "field": "steps" }
     },
@@ -134,7 +134,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_kind_invalid", "field": "steps[1].kind" }
     },
@@ -149,7 +149,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_title_length", "field": "steps[2].title" }
     },
@@ -164,7 +164,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_title_length", "field": "steps[0].title" }
     },
@@ -179,7 +179,7 @@
           { "kind": "bowl", "title": "ГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГГ", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_title_length", "field": "steps[3].title" }
     },
@@ -194,7 +194,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_offset_range", "field": "steps[0].offset_sec" }
     },
@@ -209,7 +209,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 86401 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_offset_range", "field": "steps[4].offset_sec" }
     },
@@ -224,7 +224,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_repeat_range", "field": "steps[1].repeat_every_sec" }
     },
@@ -239,7 +239,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_repeat_range", "field": "steps[2].repeat_every_sec" }
     },
@@ -254,7 +254,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_repeat_range", "field": "steps[1].repeat_every_sec" }
     },
@@ -268,7 +268,7 @@
           { "kind": "replace", "title": "Замените угли", "offset_sec": 1800, "repeat_every_sec": 1800 },
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_missing", "field": "steps" }
     },
@@ -284,7 +284,7 @@
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 },
           { "kind": "expire", "title": "Ещё конец", "offset_sec": 5400 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_duplicate", "field": "steps[5].kind" }
     },
@@ -299,7 +299,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800, "repeat_every_sec": 900 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_repeat", "field": "steps[4].repeat_every_sec" }
     },
@@ -314,7 +314,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 4800 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_not_last", "field": "steps[3].offset_sec" }
     },
@@ -329,7 +329,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 4900 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_not_last", "field": "steps[1].offset_sec" }
     },
@@ -342,7 +342,7 @@
           { "kind": "check", "title": "Проверьте кальян и узнайте у гостя, всё ли хорошо", "offset_sec": 300 },
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 6000 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_not_last", "field": "steps[2].offset_sec" }
     },
@@ -357,7 +357,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 29, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 29, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "grace_range", "field": "grace_sec" }
     },
@@ -372,7 +372,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 901, "missed_after_sec": 1000, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 901, "missed_after_sec": 1000, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "grace_range", "field": "grace_sec" }
     },
@@ -387,7 +387,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": -1, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": -1, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "warn_before_range", "field": "warn_before_sec" }
     },
@@ -402,7 +402,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 301, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 301, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "warn_before_range", "field": "warn_before_sec" }
     },
@@ -417,7 +417,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 120, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 120, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "missed_after_range", "field": "missed_after_sec" }
     },
@@ -432,7 +432,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 3601, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 3601, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "missed_after_range", "field": "missed_after_sec" }
     },
@@ -447,7 +447,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 59, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 59, "push_max_attempts": 3
       },
       "expected": { "reason": "push_repeat_range", "field": "push_repeat_sec" }
     },
@@ -462,7 +462,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 901, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 901, "push_max_attempts": 3
       },
       "expected": { "reason": "push_repeat_range", "field": "push_repeat_sec" }
     },
@@ -477,7 +477,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 0, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 0, "push_max_attempts": 3
       },
       "expected": { "reason": "push_repeat_range", "field": "push_repeat_sec" }
     },
@@ -492,7 +492,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 0
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 0
       },
       "expected": { "reason": "push_attempts_range", "field": "push_max_attempts" }
     },
@@ -507,7 +507,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 11
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 11
       },
       "expected": { "reason": "push_attempts_range", "field": "push_max_attempts" }
     },
@@ -522,7 +522,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 5, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 5, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_offset_range", "field": "steps[2].offset_sec" }
     },
@@ -537,7 +537,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_repeat_range", "field": "steps[0].repeat_every_sec" }
     },
@@ -552,7 +552,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "step_title_length", "field": "steps[1].title" }
     },
@@ -568,7 +568,7 @@
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800, "repeat_every_sec": 900 },
           { "kind": "expire", "title": "Ещё конец", "offset_sec": 5400 }
         ],
-        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 120, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "expire_duplicate", "field": "steps[5].kind" }
     },
@@ -577,7 +577,7 @@
       "plan": {
         "version": 1,
         "steps": [],
-        "warn_before_sec": 60, "grace_sec": 1, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 60, "grace_sec": 1, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "steps_count", "field": "steps" }
     },
@@ -592,7 +592,7 @@
           { "kind": "bowl", "title": "Замените чашу", "offset_sec": 3600 },
           { "kind": "expire", "title": "Кальян отработал ресурс", "offset_sec": 4800 }
         ],
-        "warn_before_sec": 999, "grace_sec": 1, "missed_after_sec": 600, "push_repeat_sec": 120, "push_max_attempts": 3
+        "warn_before_sec": 999, "grace_sec": 1, "missed_after_sec": 600, "escalate_after_sec": 180, "push_repeat_sec": 120, "push_max_attempts": 3
       },
       "expected": { "reason": "grace_range", "field": "grace_sec" }
     }

@@ -25,14 +25,14 @@ export class StartAttempt {
     private readonly newKey: () => string = newIdempotencyKey,
   ) {}
 
-  async run(): Promise<Hookah> {
+  async run(offsetSec = 0): Promise<Hookah> {
     let key = pendingStartKeys.get(this.objectId);
     if (key === undefined) {
       key = this.newKey();
       pendingStartKeys.set(this.objectId, key);
     }
     try {
-      const hookah = await startHookah(this.objectId, key);
+      const hookah = await startHookah(this.objectId, key, { started_offset_sec: offsetSec });
       pendingStartKeys.delete(this.objectId);
       return hookah;
     } catch (err) {

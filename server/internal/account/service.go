@@ -115,7 +115,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, userAgent stri
 		if err != nil {
 			return err
 		}
-		owner, err := s.cfg.StaffRepo.Create(ctx, tx, v.ID, accountID, name, domain.RoleOwner)
+		// The owner's identity comes from a verified email and password, not an ambiguous code, so they
+		// are confirmed immediately (tech.md §7 v13, P10).
+		owner, err := s.cfg.StaffRepo.Create(ctx, tx, v.ID, accountID, name, domain.RoleOwner, &now)
 		if err != nil {
 			return err
 		}

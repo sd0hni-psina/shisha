@@ -17,6 +17,7 @@ import type {
   ObjectInput,
   ObjectKind,
   ObjectPatch,
+  MergeInput,
   Plan,
   PlanStep,
   PushState,
@@ -24,8 +25,11 @@ import type {
   Role,
   ServiceEvent,
   Shape,
+  Shift,
   Staff,
   StaffPatch,
+  StaffSession,
+  StartHookahInput,
   TableStatus,
   Theme,
   TransferInput,
@@ -93,6 +97,11 @@ export function decodeStaff(u: unknown): Staff {
     role: oneOf(o, 'role', ROLES, 'staff'),
     theme: oneOf(o, 'theme', THEMES, 'staff'),
     blocked: bool(o, 'blocked', 'staff'),
+    confirmed: bool(o, 'confirmed', 'staff'),
+    merged_into: nullableStr(o, 'merged_into', 'staff'),
+    merged_into_name: nullableStr(o, 'merged_into_name', 'staff'),
+    on_shift: bool(o, 'on_shift', 'staff'),
+    shift_started_at: nullableStr(o, 'shift_started_at', 'staff'),
   };
 }
 
@@ -239,6 +248,7 @@ export function decodeHookah(u: unknown, path = 'hookah'): Hookah {
     finished_at: nullableStr(o, 'finished_at', path),
     started_by: str(o, 'started_by', path),
     started_by_name: str(o, 'started_by_name', path),
+    started_offset_sec: int(o, 'started_offset_sec', path),
     status: oneOf(o, 'status', STATUSES, path),
     warn_before_sec: int(o, 'warn_before_sec', path),
     grace_sec: int(o, 'grace_sec', path),
@@ -268,6 +278,7 @@ export function decodePlan(u: unknown, path = 'plan'): Plan {
     warn_before_sec: int(o, 'warn_before_sec', path),
     grace_sec: int(o, 'grace_sec', path),
     missed_after_sec: int(o, 'missed_after_sec', path),
+    escalate_after_sec: int(o, 'escalate_after_sec', path),
     push_repeat_sec: int(o, 'push_repeat_sec', path),
     push_max_attempts: int(o, 'push_max_attempts', path),
   };
@@ -373,9 +384,14 @@ export function placeObjects(hallId: string, body: LayoutInput): Promise<HallObj
 
 // Hookahs (tech.md §8 v6): every role.
 
-/** Starts a hookah. The caller keeps key for retries after a network error, so a retry never starts a second one. */
-export function startHookah(objectId: string, key: string): Promise<Hookah> {
-  return request(`/objects/${encodeURIComponent(objectId)}/hookah`, { method: 'POST', headers: { 'Idempotency-Key': key } }, (u) => decodeHookah(u));
+/**
+ * Starts a hookah. The caller keeps key for retries after a network error, so a retry never starts
+ * a second one. body.started_offset_sec backdates the start (tech.md §7 v13, P8), "Сейчас" when absent.
+ */
+export function startHookah(objectId: string, key: string, body: StartHookahInput = {}): Promise<Hookah> {
+  return request(`/objects/${encodeURIComponent(objectId)}/hookah`, { method: 'POST', body, headers: { 'Idempotency-Key': key } }, (u) =>
+    decodeHookah(u),
+  );
 }
 
 export function transferHookah(hookahId: string, body: TransferInput): Promise<Hookah> {
@@ -437,4 +453,67 @@ export function decodeJoinCode(u: unknown): JoinCode {
 
 export function rotateCode(): Promise<JoinCode> {
   return request('/venues/current/rotate-code', { method: 'POST' }, decodeJoinCode);
+}
+
+// Staff identity (tech.md §8 v13, P10): owner and admin.
+
+export function confirmStaff(staffId: string): Promise<Staff> {
+  return request(`/staff/${encodeURIComponent(staffId)}/confirm`, { method: 'POST' }, decodeStaff);
+}
+
+export function mergeStaff(staffId: string, body: MergeInput): Promise<Staff> {
+  return request(`/staff/${encodeURIComponent(staffId)}/merge`, { method: 'POST', body }, decodeStaff);
+}
+
+/** Strict decoder of StaffSession (tech.md §11 v13, T6): one device, no refresh token hash. */
+function decodeStaffSession(u: unknown, path: string): StaffSession {
+  const o = obj(u, path);
+  return {
+    id: str(o, 'id', path),
+    user_agent: nullableStr(o, 'user_agent', path),
+    created_at: str(o, 'created_at', path),
+    last_seen_at: str(o, 'last_seen_at', path),
+  };
+}
+
+export function getStaffSessions(staffId: string, signal?: AbortSignal): Promise<StaffSession[]> {
+  return request(`/staff/${encodeURIComponent(staffId)}/sessions`, { signal }, (u) => {
+    if (!Array.isArray(u)) {
+      throw new DecodeError('sessions');
+    }
+    return u.map((s, i) => decodeStaffSession(s, `sessions[${i}]`));
+  });
+}
+
+export function revokeStaffSessions(staffId: string): Promise<void> {
+  return request(`/staff/${encodeURIComponent(staffId)}/sessions/revoke`, { method: 'POST' }, none);
+}
+
+// Shifts (tech.md §8 v13, P2).
+
+/** Strict decoder of Shift (tech.md §11 v13). */
+function decodeShift(u: unknown): Shift {
+  const o = obj(u, 'shift');
+  return {
+    id: str(o, 'id', 'shift'),
+    staff_id: str(o, 'staff_id', 'shift'),
+    started_at: str(o, 'started_at', 'shift'),
+    ended_at: nullableStr(o, 'ended_at', 'shift'),
+    ended_by: nullableStr(o, 'ended_by', 'shift'),
+  };
+}
+
+/** Starts the caller's own shift, idempotently: an already-open one comes back as is. */
+export function startShift(): Promise<Shift> {
+  return request('/shifts/start', { method: 'POST' }, decodeShift);
+}
+
+/** Ends the caller's own shift and drops every claim it was holding. */
+export function endShift(): Promise<Shift> {
+  return request('/shifts/end', { method: 'POST' }, decodeShift);
+}
+
+/** Force-closes staffId's forgotten shift; owner and admin only. */
+export function forceEndShift(staffId: string): Promise<Shift> {
+  return request(`/staff/${encodeURIComponent(staffId)}/shift/end`, { method: 'POST' }, decodeShift);
 }

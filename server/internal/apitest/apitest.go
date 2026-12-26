@@ -80,7 +80,7 @@ func New(t *testing.T) *Env {
 	clock := &Clock{now: Start}
 	issuer := auth.NewIssuer(Secret, AccessTTL)
 	hub := realtime.NewHub(clock.Now, slog.New(slog.DiscardHandler))
-	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), issuer, hub, clock.Now,
+	svc := staff.NewService(pool, staff.NewRepository(), venue.NewRepository(), layout.NewRepository(), hub, issuer, hub, clock.Now,
 		staff.NewJoinLimits(true, slog.New(slog.DiscardHandler)))
 	return &Env{
 		Pool:   pool,

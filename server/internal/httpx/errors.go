@@ -26,6 +26,7 @@ const (
 	CodeEventNotActionable      = "event_not_actionable"
 	CodePlanInvalid             = "plan_invalid"
 	CodePushSubscriptionInvalid = "push_subscription_invalid"
+	CodeStaffPending            = "staff_pending"
 	CodeInternal                = "internal"
 )
 
@@ -44,6 +45,7 @@ var messages = map[string]string{
 	CodeEventNotActionable:      "Задачу нельзя подтвердить сейчас",
 	CodePlanInvalid:             "План сервиса нарушает ограничения",
 	CodePushSubscriptionInvalid: "Подписка на уведомления неполная",
+	CodeStaffPending:            "Действие ждёт подтверждения администратора",
 	CodeInternal:                "Внутренняя ошибка сервера",
 }
 
@@ -73,6 +75,7 @@ var sentinels = []struct {
 	{domain.ErrEventNotActionable, http.StatusConflict, CodeEventNotActionable},
 	{domain.ErrPlanInvalid, http.StatusUnprocessableEntity, CodePlanInvalid},
 	{domain.ErrPushSubscriptionInvalid, http.StatusUnprocessableEntity, CodePushSubscriptionInvalid},
+	{domain.ErrStaffPending, http.StatusForbidden, CodeStaffPending},
 }
 
 // ErrorBody is the wire format: {"error": {"code", "message", "details"}}.

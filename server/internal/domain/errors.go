@@ -23,6 +23,7 @@ var (
 	ErrEventNotActionable      = errors.New("event not actionable")
 	ErrPlanInvalid             = errors.New("plan invalid")
 	ErrPushSubscriptionInvalid = errors.New("push subscription invalid")
+	ErrStaffPending            = errors.New("staff pending confirmation")
 )
 
 // ValidationError carries per-field reasons for details.fields.

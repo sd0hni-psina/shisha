@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 
 import { ru } from '../../src/i18n/ru';
+import { confirmMaster } from './staff';
 import { emulateStandalone } from './standalone';
 
 // The push of tech.md §10 the server worker builds, from the shared contract fixture.
@@ -51,7 +52,7 @@ async function freshHall(request: APIRequestContext): Promise<string> {
 type Master = { page: Page; name: string };
 
 /** Joins hall as a fresh master. routeWebSocket, when given, runs before the socket connects. */
-async function master(browser: Browser, hall: string, opts: { permissions?: string[]; routeWebSocket?: (page: Page) => Promise<void> } = {}): Promise<Master> {
+async function master(browser: Browser, request: APIRequestContext, hall: string, opts: { permissions?: string[]; routeWebSocket?: (page: Page) => Promise<void> } = {}): Promise<Master> {
   const context = await browser.newContext({ viewport: PORTRAIT, permissions: opts.permissions ?? [] });
   await emulateStandalone(context);
   const page = await context.newPage();
@@ -65,6 +66,7 @@ async function master(browser: Browser, hall: string, opts: { permissions?: stri
   await page.getByRole('button', { name: new RegExp(hall) }).click();
   await expect(page).toHaveURL(/\/hall\/[0-9a-f-]+$/);
   await expect(page.getByRole('heading', { name: hall })).toBeVisible();
+  await confirmMaster(request, page, name);
   return { page, name };
 }
 
@@ -138,12 +140,12 @@ test('a dead socket with no pong reconnects and catches up on what it missed', a
   test.setTimeout(150_000);
   const hall = await freshHall(request);
   let switchRef: { kill: () => void; revive: () => void; reconnected: Promise<void> } | undefined;
-  const a = await master(browser, hall, {
+  const a = await master(browser, request, hall, {
     routeWebSocket: async (page) => {
       switchRef = await deadSocketSwitch(page);
     },
   });
-  const b = await master(browser, hall);
+  const b = await master(browser, request, hall);
   const socket = switchRef;
   if (socket === undefined) {
     throw new Error('routeWebSocket never ran');
@@ -191,7 +193,7 @@ test.describe('in Chromium', () => {
   // tech.md §10 v12, T9: the banner is mounted at the app root, not only on the hall route.
   test('a push raises its banner from any screen, not only the hall', async ({ browser, request }) => {
     const hall = await freshHall(request);
-    const a = await master(browser, hall, { permissions: ['notifications'] });
+    const a = await master(browser, request, hall, { permissions: ['notifications'] });
     try {
       await a.page.goto('/settings/profile');
       await expect(a.page.getByRole('heading', { name: ru.profile.title })).toBeVisible();
@@ -219,7 +221,7 @@ test.describe('in Chromium', () => {
   // never a document reload, which would throw away the in-memory access token.
   test('a tap on a notification opens its object without reloading the page', async ({ browser, request }) => {
     const hall = await freshHall(request);
-    const a = await master(browser, hall);
+    const a = await master(browser, request, hall);
     try {
       await startOn(a.page, '1');
       await a.page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 15_000 });

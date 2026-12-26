@@ -103,7 +103,9 @@ func TestTickFiresDueEventsQueuesPushesAndPublishes(t *testing.T) {
 	s, bus, _, res := setup(t)
 	got, err := s.Tick(t.Context(), seedNow)
 	require.NoError(t, err)
-	require.Equal(t, scheduler.TickResult{Due: 1, Queued: 3}, got)
+	// Already 5 minutes (grace_sec + escalate_after_sec of the default plan) past its deadline when
+	// first fired, so it escalates the same tick it turns due.
+	require.Equal(t, scheduler.TickResult{Due: 1, Queued: 3, Escalated: 1}, got)
 
 	msgs := bus.take()
 	require.Len(t, msgs, 1)
@@ -171,6 +173,123 @@ func TestTickMarksMissedAndExpires(t *testing.T) {
 	httpxtest.RequireSameShape(t, fixtureData(t, realtime.TypeHookahExpired), expired[0].data)
 }
 
+// pendingEventOf returns the id of the earliest still-pending event of a hookah.
+func pendingEventOf(t *testing.T, pool *pgxpool.Pool, hookahID string) string {
+	t.Helper()
+	var id string
+	require.NoError(t, pool.QueryRow(t.Context(),
+		`select id from service_events where hookah_id = $1 and state = 'pending' order by due_at limit 1`, hookahID).Scan(&id))
+	return id
+}
+
+// tech.md §7 v13 (P3): an unclaimed task escalates once it has been red longer than
+// escalate_after_sec, pages no admin here (the seed has none) and never escalates twice.
+func TestTickEscalatesAnUnclaimedRedTaskOnceAndIsIdempotent(t *testing.T) {
+	s, bus, pool, res := setup(t)
+	eventID := pendingEventOf(t, pool, res.Hookahs["7"])
+
+	// Absorb Б1's already-overdue shake first, same as every other test in this file: it is not what
+	// this test is about.
+	_, err := s.Tick(t.Context(), seedNow)
+	require.NoError(t, err)
+	bus.take()
+
+	// Hookah 7 started 38 minutes before seedNow; its next step is the 45-minute shake.
+	got, err := s.Tick(t.Context(), seedNow.Add(7*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.Due)
+	bus.take()
+
+	// Red at +2 minutes (grace_sec), escalated at +3 more (escalate_after_sec): +12 minutes in all.
+	// Б1 independently has its own 60-minute step due around here, so bus.take() is not asserted
+	// empty: escalation itself is bookkeeping and never the source of a WS message.
+	got, err = s.Tick(t.Context(), seedNow.Add(12*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.Escalated)
+	bus.take()
+
+	var escalatedAt *time.Time
+	require.NoError(t, pool.QueryRow(t.Context(), `select escalated_at from service_events where id = $1`, eventID).Scan(&escalatedAt))
+	require.NotNil(t, escalatedAt)
+
+	again, err := s.Tick(t.Context(), seedNow.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.Zero(t, again.Escalated, "escalated_at already set, a later tick does not escalate again")
+}
+
+// tech.md §7 v13 (P4): a claimed task left unconfirmed and red longer than escalate_after_sec loses
+// its claim once, publishes service.unclaimed once and does not unclaim an already-bare event again.
+func TestTickUnclaimsAStaleClaimOnceAndIsIdempotent(t *testing.T) {
+	s, bus, pool, res := setup(t)
+	eventID := pendingEventOf(t, pool, res.Hookahs["7"])
+
+	// Absorb Б1's already-overdue shake first, same as every other test in this file: it is not what
+	// this test is about.
+	_, err := s.Tick(t.Context(), seedNow)
+	require.NoError(t, err)
+	bus.take()
+
+	got, err := s.Tick(t.Context(), seedNow.Add(7*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.Due)
+	bus.take()
+
+	_, err = pool.Exec(t.Context(),
+		`update service_events set claimed_by = $2, claimed_at = $3 where id = $1`, eventID, res.Staff["Ерлан"], seedNow.Add(7*time.Minute))
+	require.NoError(t, err)
+
+	// Б1 independently has its own 60-minute step due around here too, so the unclaimed message is
+	// found by filtering for its type rather than asserting the whole batch is exactly this one.
+	got, err = s.Tick(t.Context(), seedNow.Add(12*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.Unclaimed)
+	var unclaimed []realtime.ServiceUnclaimedData
+	for _, m := range bus.take() {
+		if m.eventType != realtime.TypeServiceUnclaimed {
+			continue
+		}
+		var data realtime.ServiceUnclaimedData
+		require.NoError(t, json.Unmarshal(m.data, &data))
+		unclaimed = append(unclaimed, data)
+	}
+	require.Equal(t, []realtime.ServiceUnclaimedData{{EventID: eventID, HookahID: res.Hookahs["7"]}}, unclaimed)
+
+	var claimedBy *string
+	require.NoError(t, pool.QueryRow(t.Context(), `select claimed_by from service_events where id = $1`, eventID).Scan(&claimedBy))
+	require.Nil(t, claimedBy)
+
+	again, err := s.Tick(t.Context(), seedNow.Add(13*time.Minute))
+	require.NoError(t, err)
+	require.Zero(t, again.Unclaimed, "claimed_by is already null, a later tick finds nothing to unclaim")
+	for _, m := range bus.take() {
+		require.NotEqual(t, realtime.TypeServiceUnclaimed, m.eventType, "no second service.unclaimed for the same event")
+	}
+}
+
+// tech.md §7 v14 (P4): a claim made after the escalation holds for its own escalate_after_sec, counted
+// from the claim, and goes at the exact boundary.
+func TestTickKeepsALateClaimForItsFullTerm(t *testing.T) {
+	s, _, pool, res := setup(t)
+	eventID := pendingEventOf(t, pool, res.Hookahs["7"])
+	for _, at := range []time.Duration{0, 7 * time.Minute, 12 * time.Minute} {
+		_, err := s.Tick(t.Context(), seedNow.Add(at))
+		require.NoError(t, err)
+	}
+	claimedAt := seedNow.Add(13 * time.Minute)
+	_, err := pool.Exec(t.Context(),
+		`update service_events set claimed_by = $2, claimed_at = $3 where id = $1`, eventID, res.Staff["Ерлан"], claimedAt)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{{time.Second, 0}, {3*time.Minute - time.Second, 0}, {3 * time.Minute, 1}, {3 * time.Minute, 0}} {
+		got, err := s.Tick(t.Context(), claimedAt.Add(tc.after))
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got.Unclaimed, "%s after the claim", tc.after)
+	}
+}
+
 func deliveriesByAttempt(t *testing.T, pool *pgxpool.Pool) map[int]int {
 	t.Helper()
 	rows, err := pool.Query(t.Context(), `select attempt, count(*) from push_deliveries group by attempt`)
@@ -196,7 +315,7 @@ func TestTickRepeatsAnUnconfirmedTaskThenMissesIt(t *testing.T) {
 		require.NoError(t, err)
 		return got
 	}
-	require.Equal(t, scheduler.TickResult{Due: 1, Queued: 3}, tick(0))
+	require.Equal(t, scheduler.TickResult{Due: 1, Queued: 3, Escalated: 1}, tick(0))
 	bus.take()
 	require.Equal(t, scheduler.TickResult{}, tick(119*time.Second))
 	require.Equal(t, scheduler.TickResult{Repeated: 1, Queued: 3}, tick(120*time.Second))

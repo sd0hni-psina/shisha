@@ -24,6 +24,8 @@ export type Plan = {
   warn_before_sec: number;
   grace_sec: number;
   missed_after_sec: number;
+  // v13: counted from when a task turns red (due_at + grace_sec); gates escalation and claim release.
+  escalate_after_sec: number;
   push_repeat_sec: number;
   push_max_attempts: number;
 };
@@ -45,6 +47,8 @@ export type Hookah = {
   id: string; object_id: string; hall_id: string; state: HookahState;
   started_at: string; expires_at: string; finished_at: string | null;
   started_by: string; started_by_name: string;
+  // v13: seconds started_at was backdated by "2 мин назад" / "5 мин назад" (P8); 0 for "Сейчас".
+  started_offset_sec: number;
   status: TableStatus;
   // v6: thresholds of the hookah's own plan_snapshot, for the status between messages
   warn_before_sec: number; grace_sec: number;
@@ -54,6 +58,13 @@ export type Hookah = {
 export type Staff = {
   id: string; venue_id: string; display_name: string;
   role: Role; theme: Theme; blocked: boolean;
+  // v13: a master POST /join did not match waits here until an administrator confirms them (P10).
+  confirmed: boolean;
+  merged_into: string | null;
+  merged_into_name: string | null;
+  // v13: whether the caller's own shift is open right now (P2); null shift_started_at when it is not.
+  on_shift: boolean;
+  shift_started_at: string | null;
 };
 
 export type Venue = {
@@ -125,12 +136,26 @@ export type FinishInput = { reason: FinishReason };
 // GET /push/subscriptions/current (v7)
 export type PushState = { subscribed: boolean; last_sent_at: string | null };
 
-// v8: PATCH /staff/{staff_id}; the owner role is never handed out
-export type StaffPatch = { role?: 'master' | 'admin' | null; blocked?: boolean | null };
+// v8: PATCH /staff/{staff_id}; the owner role is never handed out. v13 adds display_name, trimmed
+// and length-checked the same way POST /join's is.
+export type StaffPatch = { role?: 'master' | 'admin' | null; blocked?: boolean | null; display_name?: string | null };
 
-// v8: details of plan_invalid
+// v8: details of plan_invalid. v13 adds escalate_after_range.
 export type PlanInvalidReason =
   | 'steps_count' | 'step_kind_invalid' | 'step_title_length' | 'step_offset_range' | 'step_repeat_range'
   | 'expire_missing' | 'expire_duplicate' | 'expire_repeat' | 'expire_not_last'
-  | 'grace_range' | 'warn_before_range' | 'missed_after_range' | 'push_repeat_range' | 'push_attempts_range';
+  | 'grace_range' | 'warn_before_range' | 'missed_after_range' | 'push_repeat_range' | 'push_attempts_range'
+  | 'escalate_after_range';
 export type PlanInvalidDetails = { reason: PlanInvalidReason; field: string };
+
+// v13: Shift (P2).
+export type Shift = { id: string; staff_id: string; started_at: string; ended_at: string | null; ended_by: string | null };
+
+// v13: POST /staff/{staff_id}/merge (P10)
+export type MergeInput = { into_staff_id: string };
+
+// v13: GET /staff/{staff_id}/sessions (T6)
+export type StaffSession = { id: string; user_agent: string | null; created_at: string; last_seen_at: string };
+
+// v13: POST /objects/{object_id}/hookah (P8)
+export type StartHookahInput = { started_offset_sec?: number };

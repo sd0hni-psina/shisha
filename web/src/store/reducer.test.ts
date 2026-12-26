@@ -19,7 +19,7 @@ const base = { v: 1 as const, ts: '2026-09-23T18:00:00Z', venue_id: 'v', hall_id
 const hall = (name: string): HallState => ({
   server_time: '2026-09-23T18:00:00Z',
   hall: { id: 'h', venue_id: 'v', name, field_w: 160, field_h: 100, sort_order: 0 },
-  plan: { version: 1, steps: [], warn_before_sec: 60, grace_sec: 120, missed_after_sec: 600, push_repeat_sec: 120, push_max_attempts: 3 },
+  plan: { version: 1, steps: [], warn_before_sec: 60, grace_sec: 120, missed_after_sec: 600, escalate_after_sec: 180, push_repeat_sec: 120, push_max_attempts: 3 },
   objects: [],
   hookahs: [],
   staff_online: [],
@@ -94,6 +94,11 @@ describe('hall reducer', () => {
     expect(s.needsResync).toBe(false);
     expect(s.seq).toBe(6);
     expect(run([planUpdated(6)], s)).toEqual(s);
+  });
+
+  it('only advances the seq on staff.updated (tech.md §9 v14)', () => {
+    const before = run([snapshot(5)]);
+    expect(run([{ ...base, type: 'staff.updated', seq: 6, data: { staff_id: 's1' } }], before)).toEqual({ ...before, seq: 6 });
   });
 
   it('drops envelopes of another hall, a late snapshot of the old room too (tech.md §9 v8)', () => {
@@ -269,6 +274,7 @@ const hookah = (id: string, objectId: string, over: Partial<Hookah> = {}): Hooka
   finished_at: null,
   started_by: 's1',
   started_by_name: 'Ерлан',
+  started_offset_sec: 0,
   status: 'green',
   warn_before_sec: 60,
   grace_sec: 120,
@@ -302,6 +308,12 @@ const missed = (seq: number, eventId: string): ServerEnvelope => ({
   type: 'service.missed',
   seq,
   data: { event_id: eventId, hookah_id: 'k', object_id: '15', status: 'green' },
+});
+const unclaimed = (seq: number, eventId: string, hookahId = 'k'): ServerEnvelope => ({
+  ...base,
+  type: 'service.unclaimed',
+  seq,
+  data: { event_id: eventId, hookah_id: hookahId },
 });
 const expired = (seq: number, id = 'k'): ServerEnvelope => ({ ...base, type: 'hookah.expired', seq, data: { hookah_id: id, object_id: '15', status: 'red' } });
 const finished = (seq: number, id = 'k'): ServerEnvelope => ({
@@ -344,6 +356,22 @@ describe('hookah events in the hall reducer', () => {
     const s3 = run([finished(10)], s2);
     expect(s3.state?.hookahs).toEqual([]);
     expect(s3.seq).toBe(10);
+  });
+
+  // tech.md §9 v13 (P3/P4): service.unclaimed undoes a claim, by event id, without touching state or status.
+  it('clears a claim on service.unclaimed without changing the event state or the object status', () => {
+    const claimedEvent = { ...event('e1', 1, 'due', 5), claimed_by: 's1', claimed_by_name: 'Ерлан', claimed_at: base.ts };
+    const s1 = run([hall2(5), started(6, hookah('k', '15', { events: [claimedEvent], status: 'yellow' }))]);
+    expect(s1.state?.hookahs[0]?.events[0]?.claimed_by).toBe('s1');
+
+    const s2 = run([unclaimed(7, 'e1')], s1);
+    expect(s2.state?.hookahs[0]?.events[0]).toEqual({ ...claimedEvent, claimed_by: null, claimed_by_name: null, claimed_at: null });
+    expect(s2.state?.hookahs[0]?.events[0]?.state).toBe('due');
+    expect(s2.state?.hookahs[0]?.status).toBe('yellow');
+
+    // tech.md §9 v6: a message about a hookah not in the store is ignored, the same rule every other type follows.
+    const s3 = run([unclaimed(8, 'e1', 'gone')], s1);
+    expect(s3.state).toEqual(s1.state);
   });
 
   it('moves a hookah inside the hall and keeps its times', () => {

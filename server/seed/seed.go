@@ -166,16 +166,18 @@ func fill(ctx context.Context, tx pgx.Tx, now time.Time, res *Result) error {
 
 	var ownerID string
 	if err := tx.QueryRow(ctx,
-		`insert into staff (venue_id, account_id, display_name, role) values ($1, $2, $3, 'owner') returning id`,
-		res.VenueID, accountID, Owner).Scan(&ownerID); err != nil {
+		`insert into staff (venue_id, account_id, display_name, role, confirmed_at) values ($1, $2, $3, 'owner', $4) returning id`,
+		res.VenueID, accountID, Owner, now).Scan(&ownerID); err != nil {
 		return fmt.Errorf("insert owner staff: %w", err)
 	}
 	res.Staff[Owner] = ownerID
+	// The mockup venue is an established one, not a venue mid-join, so its seeded masters are
+	// confirmed from the start (tech.md §7 v13, P10).
 	for _, name := range Masters {
 		var id string
 		if err := tx.QueryRow(ctx,
-			`insert into staff (venue_id, display_name, role) values ($1, $2, 'master') returning id`,
-			res.VenueID, name).Scan(&id); err != nil {
+			`insert into staff (venue_id, display_name, role, confirmed_at) values ($1, $2, 'master', $3) returning id`,
+			res.VenueID, name, now).Scan(&id); err != nil {
 			return fmt.Errorf("insert master %s: %w", name, err)
 		}
 		res.Staff[name] = id
@@ -248,6 +250,16 @@ func fill(ctx context.Context, tx pgx.Tx, now time.Time, res *Result) error {
 				id, e.Seq, e.Kind, e.Title, e.DueAt, state, confirmedBy, confirmedAt); err != nil {
 				return fmt.Errorf("insert event %d of hookah %s: %w", e.Seq, hk.label, err)
 			}
+		}
+	}
+
+	// An open shift per master (tech.md §7 v13, P2): the mockup venue is mid-shift, not between them,
+	// so routine task pushes reach someone without every push test opening one by hand.
+	for _, name := range Masters {
+		if _, err := tx.Exec(ctx,
+			`insert into shifts (venue_id, staff_id, started_at) values ($1, $2, $3)`,
+			res.VenueID, res.Staff[name], now); err != nil {
+			return fmt.Errorf("insert shift of %s: %w", name, err)
 		}
 	}
 

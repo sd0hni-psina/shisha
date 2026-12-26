@@ -34,6 +34,8 @@ describe('parseEnvelope against contracts/fixtures/ws_events.json', () => {
         'service.confirmed',
         'service.due',
         'service.missed',
+        'service.unclaimed',
+        'staff.updated',
         'state.snapshot',
       ].sort(),
     );

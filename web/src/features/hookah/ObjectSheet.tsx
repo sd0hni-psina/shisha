@@ -8,7 +8,7 @@ import { ru } from '../../i18n/ru';
 import { useHallStore } from '../../store/hall';
 import { useMeStore } from '../../store/me';
 import { selectHall, selectHookahs, selectObjects } from '../../store/selectors';
-import { Badge, Button, Card, Icon, Ring, Sheet, STATUS_ICON, statusTone, statusWord, TaskRow, useServerSecond, type Tone } from '../../ui';
+import { Badge, Button, Card, Icon, Ring, SegmentedControl, Sheet, STATUS_ICON, statusTone, statusWord, TaskRow, useServerSecond, type Tone } from '../../ui';
 import { deadlineText, objectName, taskTitle } from '../hall/format';
 import { useNotice } from '../hall/notice';
 import { useOffline } from '../offline/offline';
@@ -22,6 +22,8 @@ const t = ru.hookah;
 const REASONS: FinishReason[] = ['guest_left', 'replaced', 'mistake', 'shift_end'];
 
 type Mode = 'main' | 'transfer' | 'finish';
+// tech.md §12 v13 (P8): "Сейчас" by default, seconds the body of POST /objects/:id/hookah carries.
+type StartOffset = '0' | '120' | '300';
 
 type Props = { hallId: string; objectId: string; onClose: () => void };
 
@@ -59,15 +61,18 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   const show = useNotice((s) => s.show);
   const [mode, setMode] = useState<Mode>('main');
   const [busy, setBusy] = useState<string | null>(null);
+  const [startOffset, setStartOffset] = useState<StartOffset>('0');
   // tech.md §12 v8: no mutation while the link is down; reading the sheet still works.
   const offline = useOffline();
+  // tech.md §12 v13 (P10): an unconfirmed master reads the object as usual, but takes no action on it.
+  const confirmed = useMeStore((s) => s.me?.staff.confirmed ?? false);
   const attempt = useMemo(() => new StartAttempt(object.id), [object.id]);
   const name = objectName(object);
 
   const start = async (): Promise<boolean> => {
     setBusy('start');
     try {
-      apply(await attempt.run());
+      apply(await attempt.run(Number(startOffset)));
       return true;
     } catch (err) {
       show(failureNotice(err, () => void start()));
@@ -119,7 +124,7 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
         onClose={onClose}
         title={name}
         footer={
-          hookah === undefined ? (
+          !confirmed ? undefined : hookah === undefined ? (
             <Button title={t.start} onClick={() => void start()} variant="pri" size="lg" icon="flame" loading={busy === 'start'} disabled={offline} />
           ) : (
             <>
@@ -129,7 +134,11 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
           )
         }
       >
-        {hookah === undefined ? <FreeBody object={object} /> : <LiveBody object={object} hookah={hookah} />}
+        {hookah === undefined ? (
+          <FreeBody object={object} startOffset={startOffset} onStartOffset={setStartOffset} confirmed={confirmed} />
+        ) : (
+          <LiveBody object={object} hookah={hookah} />
+        )}
       </Sheet>
     );
   }
@@ -162,11 +171,22 @@ function Body({ hallName, object, hookah, onClose }: BodyProps) {
   );
 }
 
-function FreeBody({ object }: { object: HallObject }) {
+const START_OFFSETS: { value: StartOffset; label: string }[] = [
+  { value: '0', label: t.startOffset.now },
+  { value: '120', label: t.startOffset.back2 },
+  { value: '300', label: t.startOffset.back5 },
+];
+
+type FreeBodyProps = { object: HallObject; startOffset: StartOffset; onStartOffset: (v: StartOffset) => void; confirmed: boolean };
+
+function FreeBody({ object, startOffset, onStartOffset, confirmed }: FreeBodyProps) {
   return (
-    <div className={styles.facts}>
-      <Badge title={statusWord('free')} tone="neutral" />
-      <Badge title={t.seats(object.seats)} tone="neutral" icon="user" />
+    <div className={styles.stack}>
+      <div className={styles.facts}>
+        <Badge title={statusWord('free')} tone="neutral" />
+        <Badge title={t.seats(object.seats)} tone="neutral" icon="user" />
+      </div>
+      {confirmed && <SegmentedControl options={START_OFFSETS} value={startOffset} onChange={onStartOffset} />}
     </div>
   );
 }
@@ -188,6 +208,8 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const events = [...hookah.events].sort((a, b) => a.seq - b.seq);
   const actions = useTaskActions();
   const offline = useOffline();
+  // tech.md §12 v13 (P10): an unconfirmed master reads the timeline as usual, but takes no action on it.
+  const confirmed = useMeStore((s) => s.me?.staff.confirmed ?? false);
   const confirmable = confirmableEvents(hookah);
   // tech.md §10 v12 (P6): Station mode grows the current task's own «Беру»/«Выполнено» from md to lg;
   // the smaller ones of the timeline below stay as they are, same as a list row elsewhere.
@@ -206,13 +228,14 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
   const rowRight = (e: ServiceEvent) => {
     const open = e.state === 'due' || e.state === 'pending';
     const name = open ? e.claimed_by_name : null;
-    if (name === null && !confirmable.has(e.id)) {
+    const showConfirm = confirmed && confirmable.has(e.id);
+    if (name === null && !showConfirm) {
       return undefined;
     }
     return (
       <span className={styles.rowActions}>
         {name !== null && takerBadge(name)}
-        {confirmable.has(e.id) && confirmButton(e.id, 'ghost', 'sm')}
+        {showConfirm && confirmButton(e.id, 'ghost', 'sm')}
       </span>
     );
   };
@@ -256,10 +279,10 @@ function LiveBody({ object, hookah }: { object: HallObject; hookah: Hookah }) {
               <span className={styles.mono}>{deadlineText(current.deadlineMs, now)}</span>
             </div>
           </div>
-          {current.eventId !== null && (
+          {current.eventId !== null && (current.claimedBy !== null || confirmed) && (
             <div className={styles.currentActions}>
               {current.claimedBy !== null ? <span className={styles.taker}>{takerBadge(current.claimedBy)}</span> : claimButton(current.eventId, currentSize)}
-              {current.confirmable && confirmButton(current.eventId, 'pri', currentSize)}
+              {confirmed && current.confirmable && confirmButton(current.eventId, 'pri', currentSize)}
             </div>
           )}
         </Card>
